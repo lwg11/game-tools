@@ -1,0 +1,816 @@
+/**
+ * PvP 大厅入口
+ * ------------------------------------------------------------
+ * - 登录校验与账号胶囊（复用 assets/js/account.js）
+ * - 好友、匹配、房间、战绩全部通过 WebSocket + Python REST
+ * - 战斗画面交给 battle.js，本文件只做状态路由与 DOM
+ */
+import { initAccount, account } from "../../../assets/js/account.js";
+import { toast } from "../../../assets/js/ui.js";
+import { pvpRank } from "../core/pvp-config.js";
+import { PvpBattleView } from "./battle.js";
+
+const PVP_BASE = "/games/api/pvp";
+const ROOM_KEY = "sw_pvp_room";
+
+const $ = (id) => document.getElementById(id);
+const S = {
+  me: null,
+  profile: null,
+  friends: [],
+  incoming: [],
+  outgoing: [],
+  presence: {},
+  page: "battle",
+  queueMode: null,
+  queueSince: 0,
+  queueRange: 0,
+  room: null,
+  roomCode: null,
+  battle: null,
+  result: null,
+  ignoreEnd: false,
+  started: false,
+};
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function show(el, visible) {
+  if (el) el.hidden = !visible;
+}
+
+// ---------------------------------------------------------------- REST
+async function pvpApi(path, { method = "GET", body } = {}) {
+  let res;
+  try {
+    res = await fetch(PVP_BASE + path, {
+      method,
+      credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("网络连接失败，请稍后重试");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `请求失败（${res.status}）`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------- WebSocket
+let ws = null;
+let wsReady = false;
+let wsIntentional = false;
+let wsRetry = 0;
+let wsRetryTimer = null;
+let pingTimer = null;
+let lastPingAt = 0;
+let latency = 0;
+
+function wsSend(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function connectWs() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  // 本地开发时 Python 在 8930、PvP 在 8931，没有 nginx 反代；线上仍走同源
+  const localDev = ["127.0.0.1", "localhost"].includes(location.hostname) && location.port === "8930";
+  const host = localDev ? `${location.hostname}:8931` : location.host;
+  const url = `${proto}//${host}/games/pvp-ws`;
+  wsIntentional = false;
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    wsReady = true;
+    wsRetry = 0;
+    startPing();
+    const pendingRoom = sessionStorage.getItem(ROOM_KEY);
+    if (pendingRoom) wsSend({ t: "room:resume", code: pendingRoom });
+    else if (S.queueMode) wsSend({ t: "queue:join", mode: S.queueMode });
+    wsSend({ t: "friend:list" });
+  };
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    handleMessage(msg);
+  };
+  ws.onclose = (event) => {
+    wsReady = false;
+    stopPing();
+    if (wsIntentional) return;
+    if (event.code === 4002) {
+      toast(event.reason || "账号已在其他设备进入对战");
+      return;
+    }
+    if (S.battle && !S.battle.root.hidden) toast("连接中断，正在重连…");
+    scheduleReconnect();
+  };
+  ws.onerror = () => {};
+}
+
+function scheduleReconnect() {
+  if (wsRetryTimer || wsIntentional) return;
+  wsRetry = Math.min(wsRetry + 1, 5);
+  const delay = Math.min(8000, 600 * Math.pow(1.7, wsRetry - 1));
+  wsRetryTimer = setTimeout(() => {
+    wsRetryTimer = null;
+    if (S.started) connectWs();
+  }, delay);
+}
+
+function closeWs() {
+  wsIntentional = true;
+  if (wsRetryTimer) clearTimeout(wsRetryTimer);
+  wsRetryTimer = null;
+  stopPing();
+  if (ws) ws.close();
+  ws = null;
+  wsReady = false;
+}
+
+function startPing() {
+  stopPing();
+  pingTimer = setInterval(() => {
+    lastPingAt = Date.now();
+    wsSend({ t: "ping" });
+  }, 5000);
+}
+
+function stopPing() {
+  if (pingTimer) clearInterval(pingTimer);
+  pingTimer = null;
+}
+
+// ---------------------------------------------------------------- 页面路由
+function switchPage(page) {
+  S.page = page;
+  document.querySelectorAll(".pvp-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === page);
+  });
+  document.querySelectorAll(".pvp-page").forEach((section) => {
+    show(section, section.dataset.page === page);
+  });
+  if (page === "friends") {
+    wsSend({ t: "friend:list" });
+    renderFriends();
+  } else if (page === "records") {
+    loadRecords();
+    loadLeaderboard();
+  }
+}
+
+// ---------------------------------------------------------------- 账号与资料
+async function loadProfile() {
+  const data = await pvpApi("/profile");
+  S.me = data.user;
+  S.profile = data.profile;
+  renderMe();
+}
+
+function renderMe() {
+  if (!S.me) return;
+  const name = S.me.name || "玩家";
+  $("pvpAvatar").textContent = name.slice(0, 1).toUpperCase();
+  $("pvpName").textContent = name;
+  const p = S.profile || {};
+  const rank = pvpRank(p.rating || 1000);
+  $("pvpRank").textContent = `${rank.name} · ${p.rating || 1000}`;
+  $("pvpHeroRank").textContent = rank.name;
+  if (document.querySelector(".pvp-tab.active")?.dataset.tab === "records") renderStats();
+}
+
+function renderStats() {
+  const p = S.profile || {};
+  $("pvpStatRating").textContent = p.rating || 1000;
+  $("pvpStatPeak").textContent = p.peak || 1000;
+  $("pvpStatWinRate").textContent = `${p.winRate || 0}%`;
+  $("pvpStatStreak").textContent = p.streak || 0;
+}
+
+function showGate() {
+  show($("pvpBoot"), false);
+  show($("pvpLobby"), false);
+  show($("pvpGate"), true);
+}
+
+async function startApp(user) {
+  if (S.started) return;
+  S.started = true;
+  show($("pvpGate"), false);
+  show($("pvpBoot"), false);
+  show($("pvpLobby"), true);
+  switchPage("battle");
+  try {
+    await loadProfile();
+  } catch (err) {
+    if (err.status === 401) {
+      S.started = false;
+      showGate();
+      return;
+    }
+    toast(err.message);
+  }
+  connectWs();
+}
+
+// ---------------------------------------------------------------- 消息分发
+function handleMessage(msg) {
+  switch (msg.t) {
+    case "hello":
+      if (msg.user) {
+        S.me = msg.user;
+        S.profile = msg.profile || S.profile;
+        renderMe();
+      }
+      break;
+    case "profile":
+      if (msg.profile) {
+        S.profile = msg.profile;
+        renderMe();
+      }
+      break;
+    case "pong":
+      if (lastPingAt) latency = Math.max(0, Date.now() - lastPingAt);
+      $("pvpPing").textContent = latency ? `${latency}ms` : "";
+      break;
+    case "friend:list":
+      S.friends = msg.friends || [];
+      S.incoming = msg.incoming || [];
+      S.outgoing = msg.outgoing || [];
+      for (const friend of S.friends) {
+        S.presence[friend.id] = friend.online ? (friend.status || "lobby") : "offline";
+      }
+      renderFriends();
+      break;
+    case "presence":
+      if (msg.userId) S.presence[msg.userId] = msg.status;
+      renderFriends();
+      break;
+    case "invite": {
+      const from = msg.from || {};
+      if (window.confirm(`${from.name || "好友"} 邀请你进行${msg.mode === "realtime" ? "实时" : "回合制"}对战，是否进入房间？`)) {
+        wsSend({ t: "room:join", code: msg.code });
+      }
+      break;
+    }
+    case "queue":
+      if (msg.state === "searching") {
+        S.queueMode = msg.mode;
+        S.queueSince = msg.since || Date.now();
+        showQueue(msg.mode, S.queueSince);
+      } else {
+        hideQueue();
+      }
+      break;
+    case "match:found":
+      hideQueue();
+      S.queueMode = null;
+      S.roomCode = msg.code;
+      sessionStorage.setItem(ROOM_KEY, msg.code);
+      toast("已找到对手，正在进入房间…");
+      break;
+    case "room:state":
+      if (msg.message) toast(msg.message);
+      renderRoom(msg.room);
+      break;
+    case "room:rematch":
+      if (msg.waiting) toast("等待对手确认再来一局…");
+      break;
+    case "room:closed":
+      clearRoom();
+      hideRoomModal();
+      if (S.battle && !S.ignoreEnd) {
+        S.ignoreEnd = true;
+        battleView()?.dispose();
+        show($("pvpResult"), false);
+        show($("pvpLobby"), true);
+      }
+      if (msg.reason) toast(msg.reason);
+      break;
+    case "battle:start":
+      onBattleStart(msg);
+      break;
+    case "battle:resume":
+      onBattleResume(msg);
+      break;
+    case "battle:state":
+      battleView()?.applyState(msg.state);
+      break;
+    case "battle:events":
+      battleView()?.handleEvents(msg.events);
+      break;
+    case "battle:end":
+      onBattleEnd(msg.result);
+      break;
+    case "opponent:offline":
+      toast(`对手掉线，等待重连（${msg.seconds}s）`);
+      battleView()?.handleEvents([{ type: "skip", team: -1 }]);
+      break;
+    case "opponent:online":
+      toast("对手已重连");
+      break;
+    case "battle:error":
+    case "error":
+      if (msg.message) toast(msg.message);
+      break;
+    case "kicked":
+      S.started = false;
+      closeWs();
+      showGate();
+      toast(msg.reason || "账号已在其他设备登录");
+      break;
+    default:
+      break;
+  }
+}
+
+// ---------------------------------------------------------------- 队列
+let queueTimer = null;
+
+function queueRange(since) {
+  const waited = Math.floor((Date.now() - since) / 1000);
+  if (waited >= 45) return Infinity;
+  return Math.min(500, 100 + Math.floor(waited / 5) * 50);
+}
+
+function showQueue(mode, since) {
+  S.queueMode = mode;
+  S.queueSince = since;
+  show($("pvpQueue"), true);
+  $("pvpQueueTitle").textContent = mode === "realtime" ? "正在匹配实时对战" : "正在匹配回合制";
+  if (queueTimer) clearInterval(queueTimer);
+  const tick = () => {
+    const waited = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    const range = queueRange(since);
+    $("pvpQueueSub").textContent = range === Infinity
+      ? `已等待 ${waited} 秒 · 已取消分差限制`
+      : `已等待 ${waited} 秒 · 当前分差 ±${range}`;
+  };
+  tick();
+  queueTimer = setInterval(tick, 500);
+}
+
+function hideQueue() {
+  show($("pvpQueue"), false);
+  if (queueTimer) clearInterval(queueTimer);
+  queueTimer = null;
+  S.queueMode = null;
+}
+
+function joinQueue(mode) {
+  if (!wsReady) {
+    toast("正在连接对战服务，请稍候");
+    connectWs();
+    return;
+  }
+  if (S.room) return toast("请先退出当前房间");
+  S.queueMode = mode;
+  wsSend({ t: "queue:join", mode });
+  showQueue(mode, Date.now());
+}
+
+// ---------------------------------------------------------------- 房间
+function renderRoom(room) {
+  if (!room) return;
+  S.room = room;
+  S.roomCode = room.code;
+  sessionStorage.setItem(ROOM_KEY, room.code);
+  if (room.status === "playing") {
+    hideRoomModal();
+    return;
+  }
+  if (room.status === "over") {
+    hideRoomModal();
+    return;
+  }
+  show($("pvpRoomModal"), true);
+  $("pvpRoomMode").textContent = `${room.rated ? "排位" : "好友房"} · ${room.mode === "realtime" ? "实时开火" : "回合制"}`;
+  $("pvpRoomCode").textContent = room.code;
+  const self = room.players.find((p) => p.id === S.me?.id);
+  const host = $("pvpRoomPlayers");
+  host.innerHTML = room.players.map((p) => `
+    <div class="pvp-room-player">
+      <b>${esc(p.name)}${p.id === S.me?.id ? "（你）" : ""}</b>
+      <span class="${p.ready ? "pvp-ready-ok" : ""}">${p.ready ? "已准备" : p.connected ? "未准备" : "离线"}</span>
+    </div>`).join("") + (room.players.length < 2 ? `
+    <div class="pvp-room-player"><b>等待好友加入…</b><span>把房间码发给他</span></div>` : "");
+  const readyBtn = $("pvpReadyBtn");
+  readyBtn.textContent = self?.ready ? "取消准备" : "准备";
+  readyBtn.disabled = room.status !== "waiting" || room.players.length < 2;
+  $("pvpRoomHint").textContent = room.status === "countdown"
+    ? "双方已准备，3 秒后开始…"
+    : room.players.length < 2
+      ? "把房间码发给好友，或从下方邀请在线好友。"
+      : "双方准备后立即开始。";
+  renderInviteSelect(room);
+}
+
+function hideRoomModal() {
+  show($("pvpRoomModal"), false);
+}
+
+function clearRoom() {
+  S.room = null;
+  S.roomCode = null;
+  sessionStorage.removeItem(ROOM_KEY);
+}
+
+function renderInviteSelect(room) {
+  const select = $("pvpInviteSelect");
+  const candidates = S.friends.filter((f) => S.presence[f.id] && S.presence[f.id] !== "offline");
+  if (!candidates.length) {
+    select.innerHTML = `<option value="">暂无在线好友</option>`;
+    $("pvpInviteBtn").disabled = true;
+    return;
+  }
+  select.innerHTML = candidates
+    .map((f) => `<option value="${f.id}">${esc(f.name)} · ${f.rating || 1000}</option>`)
+    .join("");
+  $("pvpInviteBtn").disabled = false;
+}
+
+// ---------------------------------------------------------------- 好友
+function relationLabel(relation) {
+  if (relation === "friend") return "已是好友";
+  if (relation === "pending_out") return "已申请";
+  if (relation === "pending_in") return "待你处理";
+  return "";
+}
+
+function renderFriends() {
+  const dot = $("pvpFriendDot");
+  show(dot, S.incoming.length > 0);
+  $("pvpRequestCount").textContent = `${S.incoming.length} 条待处理`;
+  $("pvpFriendCount").textContent = `${S.friends.length} / 100`;
+
+  $("pvpRequests").innerHTML = S.incoming.length ? S.incoming.map((r) => `
+    <div class="pvp-row">
+      <span class="avatar">${esc((r.name || "玩").slice(0, 1))}</span>
+      <div class="pvp-row-meta">
+        <b>${esc(r.name)}</b>
+        <span>${r.rating || 1000} 分${r.message ? " · " + esc(r.message) : ""}</span>
+      </div>
+      <div class="pvp-row-actions">
+        <button class="btn primary" data-accept="${r.id}" type="button">同意</button>
+        <button class="btn ghost" data-decline="${r.id}" type="button">拒绝</button>
+      </div>
+    </div>`).join("") : `<div class="pvp-empty">暂无好友申请</div>`;
+
+  $("pvpFriends").innerHTML = S.friends.length ? S.friends.map((f) => {
+    const status = S.presence[f.id] || "offline";
+    const online = status !== "offline";
+    return `
+    <div class="pvp-row">
+      <span class="avatar">${esc((f.name || "玩").slice(0, 1))}</span>
+      <div class="pvp-row-meta">
+        <b>${esc(f.name)}</b>
+        <span class="pvp-online ${online ? "" : "off"}">${online ? (status === "battle" ? "对战中" : status === "queue" ? "匹配中" : "在线") : "离线"} · ${f.rating || 1000} 分</span>
+      </div>
+      <div class="pvp-row-actions">
+        <button class="btn" data-invite="${f.id}" type="button" ${online ? "" : "disabled"}>邀请</button>
+        <button class="btn ghost" data-delete="${f.id}" type="button">删除</button>
+      </div>
+    </div>`;
+  }).join("") : `<div class="pvp-empty">还没有好友，先搜索昵称添加吧</div>`;
+
+  $("pvpOutgoing").innerHTML = S.outgoing.length ? S.outgoing.map((r) => `
+    <div class="pvp-row">
+      <span class="avatar">${esc((r.name || "玩").slice(0, 1))}</span>
+      <div class="pvp-row-meta"><b>${esc(r.name)}</b><span>等待对方处理</span></div>
+    </div>`).join("") : `<div class="pvp-empty">暂无发出的申请</div>`;
+
+  renderInviteSelect(S.room || { players: [] });
+}
+
+function bindFriendsEvents() {
+  $("pvpSearchResults").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-add]");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const res = await pvpApi("/friends/request", { method: "POST", body: { userId: Number(btn.dataset.add) } });
+      toast(res.status === "accepted" ? "已互相添加好友" : "好友申请已发送", "ok");
+      wsSend({ t: "friend:list" });
+      btn.textContent = res.status === "accepted" ? "已是好友" : "已申请";
+      btn.disabled = true;
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+    }
+  });
+  $("pvpRequests").addEventListener("click", async (e) => {
+    const accept = e.target.closest("[data-accept]");
+    const decline = e.target.closest("[data-decline]");
+    if (!accept && !decline) return;
+    try {
+      if (accept) {
+        await pvpApi("/friends/accept", { method: "POST", body: { id: Number(accept.dataset.accept) } });
+        toast("已添加好友", "ok");
+      } else {
+        await pvpApi("/friends/decline", { method: "POST", body: { id: Number(decline.dataset.decline) } });
+      }
+      wsSend({ t: "friend:list" });
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  $("pvpFriends").addEventListener("click", async (e) => {
+    const invite = e.target.closest("[data-invite]");
+    const del = e.target.closest("[data-delete]");
+    if (invite) {
+      wsSend({ t: "invite:send", to: Number(invite.dataset.invite), mode: S.room?.mode || "turn" });
+      return;
+    }
+    if (del) {
+      if (!window.confirm("确定删除该好友？")) return;
+      try {
+        await pvpApi("/friends/delete", { method: "POST", body: { userId: Number(del.dataset.delete) } });
+        toast("已删除好友");
+        wsSend({ t: "friend:list" });
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+  });
+  $("pvpSearchForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = $("pvpSearchInput").value.trim();
+    if (!q) return;
+    try {
+      const data = await pvpApi(`/search?q=${encodeURIComponent(q)}`);
+      $("pvpSearchResults").innerHTML = data.entries.length ? data.entries.map((u) => {
+        const label = relationLabel(u.relation);
+        return `
+        <div class="pvp-row">
+          <span class="avatar">${esc((u.name || "玩").slice(0, 1))}</span>
+          <div class="pvp-row-meta"><b>${esc(u.name)}</b><span>${u.rating || 1000} 分 · ${u.rank || pvpRank(u.rating).name}</span></div>
+          <div class="pvp-row-actions">
+            ${label ? `<button class="btn" type="button" disabled>${label}</button>`
+              : `<button class="btn primary" data-add="${u.id}" type="button">添加</button>`}
+          </div>
+        </div>`;
+      }).join("") : `<div class="pvp-empty">没有找到匹配的玩家</div>`;
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+// ---------------------------------------------------------------- 战绩
+let recordSub = "history";
+
+async function loadRecords() {
+  try {
+    const data = await pvpApi("/records");
+    S.profile = data.profile || S.profile;
+    renderStats();
+    $("pvpRecords").innerHTML = data.records.length ? data.records.map((r) => {
+      const resultText = r.result === "win" ? "胜" : r.result === "loss" ? "负" : "平";
+      const delta = r.rated ? `${r.delta > 0 ? "+" : ""}${r.delta}` : "友谊赛";
+      return `
+      <div class="pvp-row pvp-record-row">
+        <span class="pvp-record-result ${r.result}">${resultText}</span>
+        <div class="pvp-row-meta">
+          <b>${esc(r.opponent.name)} · ${r.mode === "realtime" ? "实时" : "回合制"}</b>
+          <span>${new Date(r.createdAt * 1000).toLocaleString()} · ${r.reason || ""} · ${Math.round((r.duration || 0) / 60)} 分钟</span>
+        </div>
+        <span class="pvp-delta ${r.delta > 0 ? "up" : r.delta < 0 ? "down" : ""}">${delta}</span>
+      </div>`;
+    }).join("") : `<div class="pvp-empty">还没有对战记录</div>`;
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function loadLeaderboard() {
+  try {
+    const data = await pvpApi("/leaderboard");
+    $("pvpLeaderboard").innerHTML = data.entries.length ? data.entries.map((e) => `
+      <div class="pvp-row">
+        <span class="pvp-record-result">#${e.rank}</span>
+        <div class="pvp-row-meta">
+          <b>${esc(e.name)}${e.me ? "（你）" : ""}</b>
+          <span>${e.tier} · ${e.matches} 场 · 胜率 ${e.winRate}%</span>
+        </div>
+        <b>${e.rating}</b>
+      </div>`).join("") : `<div class="pvp-empty">还没有人上榜</div>`;
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+// ---------------------------------------------------------------- 战斗
+function battleView() {
+  return S.battle;
+}
+
+function ensureBattle() {
+  if (S.battle) return S.battle;
+  S.battle = new PvpBattleView({
+    fire: (weapon, angle, power) => wsSend({ t: "battle:fire", weapon, angle, power }),
+    input: (move) => wsSend({ t: "battle:input", move }),
+    jump: () => wsSend({ t: "battle:jump" }),
+    switchUnit: () => wsSend({ t: "battle:switch" }),
+    leave: () => {
+      wsSend({ t: "room:leave" });
+      S.ignoreEnd = true;
+      S.battle.dispose();
+      clearRoom();
+      hideRoomModal();
+      show($("pvpLobby"), true);
+    },
+    end: () => {},
+  });
+  return S.battle;
+}
+
+function onBattleStart(msg) {
+  hideQueue();
+  hideRoomModal();
+  S.ignoreEnd = false;
+  S.result = null;
+  if (msg.room?.code) S.roomCode = msg.room.code;
+  else if (S.room?.code) S.roomCode = S.room.code;
+  if (S.roomCode) sessionStorage.setItem(ROOM_KEY, S.roomCode);
+  const battle = ensureBattle();
+  battle.begin({ ...msg, room: S.room || msg.room });
+  battle.setRoom(S.room || msg.room);
+  show($("pvpResult"), false);
+}
+
+function onBattleResume(msg) {
+  hideQueue();
+  hideRoomModal();
+  S.ignoreEnd = false;
+  S.room = msg.room || S.room;
+  const battle = ensureBattle();
+  battle.begin({ ...msg, room: msg.room });
+  battle.setRoom(msg.room || S.room);
+  show($("pvpResult"), false);
+}
+
+function onBattleEnd(result) {
+  if (!result) return;
+  S.result = result;
+  battleView()?.setResult(result);
+  if (S.ignoreEnd) {
+    S.ignoreEnd = false;
+    return;
+  }
+  showResult(result);
+  if (result.rated) {
+    sessionStorage.removeItem(ROOM_KEY);
+    clearRoom();
+  }
+  loadProfile().catch(() => {});
+  if (S.page === "records") loadRecords();
+}
+
+function showResult(result) {
+  const title = $("pvpResultTitle");
+  const mine = result.winner === result.you ? "win" : result.winner < 0 ? "draw" : "loss";
+  title.textContent = mine === "win" ? "胜利" : mine === "draw" ? "平局" : "失败";
+  title.style.color = mine === "win" ? "#7fe0a8" : mine === "draw" ? "#ffd25e" : "#ff9d9d";
+  $("pvpResultReason").textContent = result.reason || "对局结束";
+  let deltaText = "友谊赛不计分";
+  if (result.ratingError) deltaText = "积分结算中，请稍后刷新";
+  else if (result.rated && typeof result.delta === "number") {
+    deltaText = `${result.delta > 0 ? "+" : ""}${result.delta} 分 · 当前 ${result.rating}`;
+  } else if (result.rated) {
+    deltaText = `当前 ${result.rating} 分`;
+  }
+  $("pvpResultDelta").textContent = deltaText;
+  const stats = result.stats || {};
+  const players = result.players || [];
+  const opp = players.find((p) => p.team !== result.you);
+  $("pvpResultStats").innerHTML = `
+    造成伤害 <b>${stats.damage || 0}</b> · 击杀 <b>${stats.kills || 0}</b><br>
+    对手：<b>${esc(opp?.name || "对手")}</b> · ${opp?.rating || 0} 分 · 用时 ${Math.round((result.duration || 0) / 60)} 分钟`;
+  const rematch = $("pvpRematchBtn");
+  show(rematch, Boolean(S.room) && !S.room.rated);
+  show($("pvpResult"), true);
+}
+
+// ---------------------------------------------------------------- 事件绑定
+function bindUi() {
+  $("pvpLoginBtn").addEventListener("click", () => account.open("login"));
+  $("pvpTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-tab]");
+    if (btn) switchPage(btn.dataset.tab);
+  });
+
+  document.querySelectorAll("[data-queue]").forEach((btn) => {
+    btn.addEventListener("click", () => joinQueue(btn.dataset.queue));
+  });
+  $("pvpQueueCancel").addEventListener("click", () => {
+    wsSend({ t: "queue:leave" });
+    hideQueue();
+  });
+
+  document.querySelectorAll("[data-create-room]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!wsReady) return toast("正在连接对战服务，请稍候");
+      wsSend({ t: "room:create", mode: btn.dataset.createRoom });
+    });
+  });
+  $("pvpJoinForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = $("pvpJoinCode").value.trim().toUpperCase();
+    if (code.length !== 6) return toast("请输入 6 位房间码");
+    if (!wsReady) return toast("正在连接对战服务，请稍候");
+    wsSend({ t: "room:join", code });
+  });
+
+  $("pvpRoomClose").addEventListener("click", () => {
+    wsSend({ t: "room:leave" });
+    clearRoom();
+    hideRoomModal();
+  });
+  $("pvpReadyBtn").addEventListener("click", () => {
+    const self = S.room?.players.find((p) => p.id === S.me?.id);
+    wsSend({ t: "room:ready", ready: !self?.ready });
+  });
+  $("pvpCopyCode").addEventListener("click", async () => {
+    const code = S.room?.code;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast("房间码已复制", "ok");
+    } catch {
+      toast(`房间码：${code}`);
+    }
+  });
+  $("pvpInviteBtn").addEventListener("click", () => {
+    const to = Number($("pvpInviteSelect").value);
+    if (!to) return toast("暂无可邀请的好友");
+    wsSend({ t: "invite:send", to, mode: S.room?.mode || "turn" });
+    toast("邀请已发送");
+  });
+
+  $("pvpBackLobbyBtn").addEventListener("click", () => {
+    wsSend({ t: "room:leave" });
+    S.ignoreEnd = true;
+    battleView()?.dispose();
+    clearRoom();
+    show($("pvpResult"), false);
+    show($("pvpLobby"), true);
+    loadProfile().catch(() => {});
+  });
+  $("pvpRematchBtn").addEventListener("click", () => {
+    wsSend({ t: "room:rematch" });
+    show($("pvpResult"), false);
+    battleView()?.dispose();
+    show($("pvpRoomModal"), true);
+  });
+
+  $("pvpRecordTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-sub]");
+    if (!btn) return;
+    recordSub = btn.dataset.sub;
+    document.querySelectorAll("#pvpRecordTabs button").forEach((b) => b.classList.toggle("active", b === btn));
+    show($("pvpRecords"), recordSub === "history");
+    show($("pvpLeaderboard"), recordSub === "rank");
+  });
+
+  bindFriendsEvents();
+}
+
+// ---------------------------------------------------------------- 启动
+async function init() {
+  bindUi();
+  let user = null;
+  try {
+    user = await initAccount(document.querySelector("[data-account-chip]"));
+  } catch {
+    user = null;
+  }
+  window.addEventListener("gt:auth-changed", (e) => {
+    const next = e.detail?.user;
+    if (next) {
+      S.started = false;
+      startApp(next);
+    } else {
+      S.started = false;
+      closeWs();
+      battleView()?.dispose();
+      showGate();
+    }
+  });
+  if (user) {
+    startApp(user);
+  } else {
+    showGate();
+  }
+}
+
+init();

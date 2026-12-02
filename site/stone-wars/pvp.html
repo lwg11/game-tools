@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c10">
+  <meta name="description" content="石器大战真人对战：好友约战、随机匹配、回合制与实时开火，服务端权威结算。">
+  <title>石器大战 · 对战大厅</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/base.css">
+  <link rel="stylesheet" href="./pvp.css">
+</head>
+<body class="pvp-body">
+  <div class="pvp-boot" id="pvpBoot">正在进入对战大厅…</div>
+
+  <!-- 未登录：引导登录 -->
+  <section class="pvp-gate" id="pvpGate" hidden>
+    <div class="pvp-gate-card">
+      <span class="pvp-kicker">STONE WARS · PVP</span>
+      <h1>真人对战</h1>
+      <p>好友约战、随机匹配、段位积分。PvP 需要登录账号，单机进度不受影响。</p>
+      <button class="btn primary block" id="pvpLoginBtn" type="button">登录 / 注册</button>
+      <a class="btn ghost block" href="./">先玩单机</a>
+    </div>
+  </section>
+
+  <!-- 对战大厅 -->
+  <main class="pvp-shell" id="pvpLobby" hidden>
+    <header class="pvp-top">
+      <a class="pvp-back" href="./">← 返回单机</a>
+      <div class="pvp-me">
+        <span class="pvp-avatar" id="pvpAvatar">玩</span>
+        <div class="pvp-me-meta">
+          <b id="pvpName">玩家</b>
+          <small id="pvpRank">白银 · 1000</small>
+        </div>
+      </div>
+      <button class="account-chip" data-account-chip aria-label="账号"></button>
+    </header>
+
+    <nav class="pvp-tabs" id="pvpTabs">
+      <button class="pvp-tab active" data-tab="battle" type="button">对战</button>
+      <button class="pvp-tab" data-tab="friends" type="button">好友 <span class="pvp-dot" id="pvpFriendDot" hidden></span></button>
+      <button class="pvp-tab" data-tab="records" type="button">战绩</button>
+    </nav>
+
+    <!-- 对战 -->
+    <section class="pvp-page" data-page="battle">
+      <div class="pvp-hero">
+        <div>
+          <span class="pvp-kicker">RANKED · 1V1</span>
+          <h2>三位族人，一张地图，轮流出手</h2>
+          <p>服务端权威结算，禁用金手指与关卡加成。匹配成功后自动进入战斗。</p>
+        </div>
+        <div class="pvp-hero-rank" id="pvpHeroRank">白银</div>
+      </div>
+
+      <div class="pvp-mode-grid">
+        <button class="pvp-mode-card" data-queue="turn" type="button">
+          <span class="pvp-mode-tag">主推 · 排位</span>
+          <b>回合制</b>
+          <p>30 秒一次行动，先移动再开火。算角度、借风力，适合稳扎稳打。</p>
+          <span class="pvp-mode-cta">开始匹配</span>
+        </button>
+        <button class="pvp-mode-card realtime" data-queue="realtime" type="button">
+          <span class="pvp-mode-tag">实时 · 排位</span>
+          <b>实时开火</b>
+          <p>双方同时行动，3 分钟一局。走位、冷却、切换出战族人。</p>
+          <span class="pvp-mode-cta">开始匹配</span>
+        </button>
+      </div>
+
+      <div class="pvp-queue" id="pvpQueue" hidden>
+        <div class="pvp-queue-ring"></div>
+        <div class="pvp-queue-info">
+          <b id="pvpQueueTitle">正在匹配</b>
+          <span id="pvpQueueSub">已等待 0 秒</span>
+        </div>
+        <button class="btn small ghost" id="pvpQueueCancel" type="button">取消</button>
+      </div>
+
+      <div class="pvp-card">
+        <div class="pvp-card-head">
+          <b>好友对战</b>
+          <span>友谊赛不计分</span>
+        </div>
+        <div class="pvp-room-actions">
+          <button class="btn" data-create-room="turn" type="button">创建回合房</button>
+          <button class="btn" data-create-room="realtime" type="button">创建实时房</button>
+          <form class="pvp-join-form" id="pvpJoinForm">
+            <input class="input" id="pvpJoinCode" maxlength="6" inputmode="text"
+              autocomplete="off" placeholder="输入 6 位房间码">
+            <button class="btn primary" type="submit">进入</button>
+          </form>
+        </div>
+      </div>
+
+      <p class="pvp-foot">对局异常或服务器维护时，单机模式不受影响。掉线后回合制 60 秒、实时 30 秒内可重连。</p>
+    </section>
+
+    <!-- 好友 -->
+    <section class="pvp-page" data-page="friends" hidden>
+      <div class="pvp-card">
+        <div class="pvp-card-head">
+          <b>添加好友</b>
+          <span>支持昵称前缀或用户 ID</span>
+        </div>
+        <form class="pvp-join-form" id="pvpSearchForm">
+          <input class="input" id="pvpSearchInput" maxlength="20" autocomplete="off" placeholder="输入昵称或用户 ID">
+          <button class="btn" type="submit">搜索</button>
+        </form>
+        <div class="pvp-list" id="pvpSearchResults"></div>
+      </div>
+
+      <div class="pvp-card">
+        <div class="pvp-card-head">
+          <b>好友申请</b>
+          <span id="pvpRequestCount">0 条待处理</span>
+        </div>
+        <div class="pvp-list" id="pvpRequests"></div>
+      </div>
+
+      <div class="pvp-card">
+        <div class="pvp-card-head">
+          <b>好友列表</b>
+          <span id="pvpFriendCount">0 / 100</span>
+        </div>
+        <div class="pvp-list" id="pvpFriends"></div>
+      </div>
+
+      <div class="pvp-card">
+        <div class="pvp-card-head">
+          <b>我发出的申请</b>
+          <span>7 天有效</span>
+        </div>
+        <div class="pvp-list" id="pvpOutgoing"></div>
+      </div>
+    </section>
+
+    <!-- 战绩 -->
+    <section class="pvp-page" data-page="records" hidden>
+      <div class="pvp-stat-grid">
+        <div class="pvp-stat"><b id="pvpStatRating">1000</b><span>当前积分</span></div>
+        <div class="pvp-stat"><b id="pvpStatPeak">1000</b><span>最高积分</span></div>
+        <div class="pvp-stat"><b id="pvpStatWinRate">0%</b><span>胜率</span></div>
+        <div class="pvp-stat"><b id="pvpStatStreak">0</b><span>当前连胜</span></div>
+      </div>
+
+      <div class="pvp-subtabs" id="pvpRecordTabs">
+        <button class="active" data-sub="history" type="button">最近战绩</button>
+        <button data-sub="rank" type="button">积分榜</button>
+      </div>
+      <div class="pvp-list" id="pvpRecords"></div>
+      <div class="pvp-list" id="pvpLeaderboard" hidden></div>
+    </section>
+  </main>
+
+  <!-- 房间等待 -->
+  <div class="pvp-modal" id="pvpRoomModal" hidden>
+    <div class="pvp-modal-card">
+      <div class="pvp-modal-head">
+        <div>
+          <span class="pvp-kicker" id="pvpRoomMode">好友房 · 回合制</span>
+          <h2>房间 <span id="pvpRoomCode">------</span></h2>
+        </div>
+        <button class="pvp-x" id="pvpRoomClose" type="button" aria-label="离开房间">×</button>
+      </div>
+      <div class="pvp-room-players" id="pvpRoomPlayers"></div>
+      <div class="pvp-room-hint" id="pvpRoomHint">把房间码发给好友，双方准备后开始。</div>
+      <div class="pvp-room-btns">
+        <button class="btn primary" id="pvpReadyBtn" type="button">准备</button>
+        <button class="btn ghost" id="pvpCopyCode" type="button">复制房间码</button>
+      </div>
+      <div class="pvp-invite-row">
+        <select class="input" id="pvpInviteSelect"></select>
+        <button class="btn" id="pvpInviteBtn" type="button">邀请好友</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 战斗 -->
+  <section class="pvp-battle" id="pvpBattle" hidden>
+    <div class="pvp-stage-wrap">
+      <div class="pvp-stage">
+        <canvas id="pvpCanvas" width="1280" height="720" aria-label="PvP 战斗画面"></canvas>
+        <div class="pvp-hud">
+          <div class="pvp-hud-top">
+            <div class="pvp-hud-team a">
+              <b id="pvpNameA">我方</b>
+              <div class="pvp-hp" id="pvpHpA"><i></i><i></i><i></i></div>
+            </div>
+            <div class="pvp-hud-center">
+              <div class="pvp-turn-label" id="pvpTurnLabel">准备中</div>
+              <div class="pvp-timer" id="pvpTimer">--</div>
+              <div class="pvp-wind" id="pvpWind">风 0.0</div>
+            </div>
+            <div class="pvp-hud-team b">
+              <b id="pvpNameB">对手</b>
+              <div class="pvp-hp" id="pvpHpB"><i></i><i></i><i></i></div>
+            </div>
+          </div>
+          <div class="pvp-hud-bottom">
+            <span class="pvp-active" id="pvpActiveName">出战族人</span>
+            <div class="pvp-move"><i id="pvpMoveBar"></i></div>
+            <button class="pvp-mini" id="pvpSwitchBtn" type="button">切换</button>
+            <button class="pvp-mini danger" id="pvpLeaveBtn" type="button">退出</button>
+            <span class="pvp-ping" id="pvpPing"></span>
+          </div>
+          <div class="pvp-banner" id="pvpBanner" hidden></div>
+          <div class="pvp-aim-tip" id="pvpAimTip">按住拖动瞄准 · 松手发射</div>
+        </div>
+      </div>
+    </div>
+    <div class="pvp-battle-controls">
+      <div class="pvp-move-pad">
+        <button data-move="left" type="button" aria-label="向左">←</button>
+        <button data-move="right" type="button" aria-label="向右">→</button>
+      </div>
+      <button class="pvp-jump" id="pvpJump" type="button" aria-label="跳跃">↑<small>跳</small></button>
+      <div class="pvp-weapons" id="pvpWeapons"></div>
+    </div>
+  </section>
+
+  <!-- 结算 -->
+  <div class="pvp-modal" id="pvpResult" hidden>
+    <div class="pvp-modal-card result">
+      <span class="pvp-kicker">BATTLE RESULT</span>
+      <h2 id="pvpResultTitle">胜利</h2>
+      <p id="pvpResultReason">对手全灭</p>
+      <div class="pvp-result-delta" id="pvpResultDelta">+0</div>
+      <div class="pvp-result-stats" id="pvpResultStats"></div>
+      <div class="pvp-room-btns">
+        <button class="btn primary" id="pvpRematchBtn" type="button">再来一局</button>
+        <button class="btn ghost" id="pvpBackLobbyBtn" type="button">返回大厅</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pvp-toast" id="pvpToast" hidden></div>
+
+  <script type="module" src="./js/pvp/boot.js?v=2"></script>
+</body>
+</html>
