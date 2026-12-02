@@ -1120,7 +1120,7 @@ export class BattleCore {
     }
   }
 
-  /** 诛仙阵：巨剑 + 8 把环绕小剑从天而降 */
+  /** 诛仙阵：巨剑 + 8 把环绕小剑从天而降（与单机 spawnSwordFormation 一致） */
   _spawnSwordFormation(x, y, team, damage, blast) {
     const R = Math.max(90, (blast || 80) * 0.9);
     const cx = clamp(x, 40, W - 40);
@@ -1128,40 +1128,75 @@ export class BattleCore {
       const gy = this.terrain.surfaceBelow(px, 0);
       return gy === null ? H - 60 : gy;
     };
+    const hitSet = new Set();
+    // 主巨剑：自苍穹最高处直插而下，穿透一切建筑直到地面
     this.swordFormation.push({
-      big: true, tx: cx, gy: groundAt(cx), delay: 0.35,
-      damage, blast, team, struck: false,
+      big: true, scale: 2.8, tx: cx, x: cx, y: -180, vy: 2100,
+      damage, blast, team, gy: groundAt(cx), hitSet,
     });
+    // 环绕小剑
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const tx = clamp(cx + Math.cos(a) * R * (0.5 + this.rng() * 0.5), 24, W - 24);
       this.swordFormation.push({
-        big: false, tx, gy: groundAt(tx), delay: 0.45 + i * 0.03,
-        damage, blast, team, struck: false,
+        big: false, scale: 0.85 + this.rng() * 0.3,
+        tx, x: tx, y: -140 - this.rng() * 160, vy: 1500 + this.rng() * 400,
+        damage, blast, team, gy: groundAt(tx), hitSet,
       });
     }
-    this.effects.push({ type: "formation", x: round1(cx), y: round1(groundAt(cx)), radius: Math.round(R), team });
+    this.effects.push({
+      type: "formation", x: round1(cx), y: round1(groundAt(cx)),
+      radius: Math.round(R), blast: Math.round(blast || 80), team,
+    });
   }
 
+  /** 更新诛仙剑阵：巨剑穿建筑沿途伤害，小剑撞停在建筑表面（与单机一致） */
   _updateSwordFormation(dt) {
     for (let i = this.swordFormation.length - 1; i >= 0; i--) {
       const s = this.swordFormation[i];
-      if (s.struck) {
-        this.swordFormation.splice(i, 1);
-        continue;
+      // 按 24px 细分下落，避免 30Hz 步长穿过薄平台或漏判沿途单位
+      const n = Math.max(1, Math.ceil((s.vy * dt) / 24));
+      let landed = false;
+      for (let k = 0; k < n && !landed; k++) {
+        const y0 = s.y;
+        s.y += (s.vy * dt) / n;
+        if (s.big) {
+          // 巨剑：穿透建筑，贯穿伤害沿途敌人（单机：0.8 倍伤害，半径 44）
+          for (const u of this.units) {
+            if (!u.alive || u.team === s.team || s.hitSet.has(u)) continue;
+            const dx = s.x - u.x;
+            const cy = u.y - 30;
+            const segTop = Math.min(y0, s.y);
+            const segBot = Math.max(y0, s.y);
+            const dy = cy < segTop ? cy - segTop : cy > segBot ? cy - segBot : 0;
+            if (dx * dx + dy * dy < 44 * 44) {
+              s.hitSet.add(u);
+              this._damageUnit(u, s.damage * 0.8, s.team, { direct: true });
+              this.effects.push({ type: "formationHit", x: round1(s.x), y: round1(s.y), team: s.team });
+            }
+          }
+          if (s.y >= s.gy - 10) {
+            s.y = s.gy - 10;
+            // 落地：巨剑对地面造成 1.1 倍范围伤害
+            this._explodeArea(s.x, s.gy, s.blast, s.damage * 1.1, s.team, {});
+            this.effects.push({
+              type: "formationStrike", x: round1(s.x), y: round1(s.gy),
+              radius: Math.round(s.blast), big: true, team: s.team,
+            });
+            landed = true;
+          }
+        } else if (this.terrain.circleHit(s.x, s.y, 5) || s.y >= s.gy - 4) {
+          // 小剑：撞停在建筑/平台表面，不穿透
+          s.y = Math.min(s.y, s.gy - 4);
+          this._explodeArea(s.x, s.y + 10, s.blast * 0.55, s.damage * 0.55, s.team, {});
+          this.effects.push({
+            type: "formationStrike", x: round1(s.x), y: round1(s.y),
+            radius: Math.round(s.blast * 0.55), big: false, team: s.team,
+          });
+          landed = true;
+        }
       }
-      s.delay -= dt;
-      if (s.delay > 0) continue;
-      s.struck = true;
-      if (s.big) {
-        this._explodeArea(s.tx, s.gy, s.blast, s.damage * 1.1, s.team, {});
-      } else {
-        this._explodeArea(s.tx, s.gy, s.blast * 0.55, s.damage * 0.55, s.team, {});
-      }
-      this.effects.push({
-        type: "formationStrike", x: round1(s.tx), y: round1(s.gy),
-        radius: Math.round(s.big ? s.blast : s.blast * 0.55), big: s.big, team: s.team,
-      });
+      if (landed) this.swordFormation.splice(i, 1);
     }
   }
 

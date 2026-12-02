@@ -271,6 +271,41 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("9 把武器白名单合法", nine.ok && nine.settings.weapons.length === 9);
 }
 
+// 15. 诛仙阵：与单机一致的落剑模拟（穿透伤害 / 不毁地形 / 逐把落地）
+{
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const core = new BattleCore({
+    mode: "turn", map, seed: 12, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["formation"], unitCount: 3 },
+  });
+  const enemy = core.units.find((u) => u.team === 1);
+  const ground = core.terrain.surfaceBelow(700, 0) ?? 420;
+  enemy.x = 700;
+  enemy.y = ground;
+  enemy.onGround = true;
+  const gridBefore = core.terrain.grid.slice();
+  const hpBefore = enemy.hp;
+  core._spawnSwordFormation(enemy.x, enemy.y, 0, 38, 80);
+  check("诛仙阵生成 9 把剑", core.swordFormation.length === 9, String(core.swordFormation.length));
+  check(
+    "诛仙阵起手不立即结算",
+    core.effects.filter((e) => e.type === "formationStrike").length === 0,
+  );
+  core.tick(1 / 30);
+  const big = core.swordFormation.find((s) => s.big);
+  check("巨剑从苍穹下落", !!big && big.y > -180 && big.y < -100, big ? String(big.y) : "missing");
+  for (let i = 0; i < 30; i++) core.tick(1 / 30);
+  check("诛仙阵落地后清空", core.swordFormation.length === 0, String(core.swordFormation.length));
+  check("巨剑沿途贯穿伤害", hpBefore - enemy.hp > 30, `${hpBefore}->${enemy.hp}`);
+  check(
+    "诛仙阵不破坏地形",
+    gridBefore.every((v, i) => v === core.terrain.grid[i]),
+  );
+  const strikes = core.effects.filter((e) => e.type === "formationStrike");
+  check("诛仙阵 9 把剑各自落地", strikes.length === 9, String(strikes.length));
+  check("巨剑落点事件带 blast", strikes.some((e) => e.big && e.radius === 80), JSON.stringify(strikes.filter((e) => e.big)));
+}
+
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);
 if (failures.length) {
   for (const f of failures) console.error(" ✗ " + f);

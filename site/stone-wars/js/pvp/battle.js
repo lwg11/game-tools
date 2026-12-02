@@ -13,6 +13,7 @@ import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
 import { weaponIcon } from "../icons.js";
 import { PVP_SPAWNS, pvpWeaponPool } from "../core/pvp-config.js";
 import { drawHeldWeapon } from "../weapon-art.js";
+import { SWORD_VIOLET, drawSwordShape } from "../cultivation.js";
 import { toast } from "../../../assets/js/ui.js";
 
 const W = WORLD.w;
@@ -335,9 +336,12 @@ export class PvpBattleView {
         this.shake = Math.max(this.shake, ev.main ? 10 : 5);
       } else if (ev.type === "formation") {
         this._spawnFormationFx(ev);
+      } else if (ev.type === "formationHit") {
+        // 巨剑穿透命中：粉紫剑芒（与单机 spawnParticles 一致）
+        this._spawnFormationSparks(ev.x, ev.y, 8, "#ff6a9a");
       } else if (ev.type === "formationStrike") {
-        this._spawnExplosion(ev.x, ev.y, ev.radius * 0.5, "#ff6a9a");
-        this.shake = Math.max(this.shake, ev.big ? 12 : 5);
+        // 落点特效由本地剑阵动画负责，这里只补一次震屏
+        this.shake = Math.max(this.shake, ev.big ? 12 : 4);
       } else if (ev.type === "poisoncloud") {
         this._spawnPoisonFx(ev);
       } else if (ev.type === "fire") {
@@ -1180,9 +1184,10 @@ export class PvpBattleView {
 
   _spawnFormationFx(ev) {
     const R = Math.max(90, (ev.radius || 80) * 0.9);
+    const blast = ev.blast || ev.radius || 80;
     const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
     this.swordFormation.push({
-      tx: ev.x, x: ev.x, y: -180, vy: 2100, big: true, scale: 2.8,
+      tx: ev.x, x: ev.x, y: -180, vy: 2100, big: true, scale: 2.8, blast,
       gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
     });
     for (let i = 0; i < 8; i++) {
@@ -1190,13 +1195,14 @@ export class PvpBattleView {
       const tx = clamp(ev.x + Math.cos(a) * R * (0.5 + Math.random() * 0.5), 24, W - 24);
       this.swordFormation.push({
         tx, x: tx, y: -140 - Math.random() * 160, vy: 1500 + Math.random() * 400,
-        big: false, scale: 0.85 + Math.random() * 0.3,
+        big: false, scale: 0.85 + Math.random() * 0.3, blast,
         gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
       });
     }
     this.shake = Math.max(this.shake, 8);
   }
 
+  /** 剑阵下落：巨剑穿透建筑，小剑撞停在建筑/平台表面（与单机 _updateSwordFormation 一致） */
   _updateFormationFx(dt) {
     for (let i = this.swordFormation.length - 1; i >= 0; i--) {
       const s = this.swordFormation[i];
@@ -1208,13 +1214,39 @@ export class PvpBattleView {
       s.y += s.vy * dt;
       s.trail.push({ x: s.x, y: s.y });
       if (s.trail.length > 10) s.trail.shift();
-      const floor = s.big ? s.gy - 10 : s.gy - 4;
-      if (s.y >= floor) {
-        s.y = floor;
+      if (s.big) {
+        if (s.y >= s.gy - 10) {
+          s.y = s.gy - 10;
+          s.stuck = true;
+          s.stuckT = 0;
+          this.rings.push({ x: s.x, y: s.gy, r: s.blast * 1.1, life: 0.4, max: 0.4, color: "rgba(255,106,154,.75)" });
+          this._spawnFormationSparks(s.x, s.gy, 26, "#ff6a9a");
+          this._spawnFormationSparks(s.x, s.gy, 12, "#ffd8e8");
+          this.shake = Math.max(this.shake, 12);
+        }
+      } else if ((this.terrain && this.terrain.circleHit(s.x, s.y, 5)) || s.y >= s.gy - 4) {
+        s.y = Math.min(s.y, s.gy - 4);
         s.stuck = true;
         s.stuckT = 0;
-        this._spawnExplosion(s.x, s.gy, s.big ? 34 : 16, "#ff6a9a");
+        this.rings.push({ x: s.x, y: s.y, r: s.blast * 0.55, life: 0.25, max: 0.25, color: "rgba(255,106,154,.6)" });
+        this._spawnFormationSparks(s.x, s.y, 8, "#ff6a9a");
       }
+    }
+  }
+
+  _spawnFormationSparks(x, y, count, color) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 60 + Math.random() * 230;
+      this.particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 70,
+        life: 0.35 + Math.random() * 0.4,
+        max: 0.75,
+        size: 2 + Math.random() * 2.2,
+        color,
+      });
     }
   }
 
@@ -1230,26 +1262,9 @@ export class PvpBattleView {
         ctx.shadowColor = "#ff6a9a";
         ctx.shadowBlur = 26;
       }
-      // 剑尖朝下
+      // 剑尖朝下，复用单机完整剑形（剑刃 + 剑格 + 剑柄 + 剑珠）
       ctx.rotate(Math.PI / 2);
-      ctx.fillStyle = "#ffd8e8";
-      ctx.strokeStyle = "#ff6a9a";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, -46 * s.scale);
-      ctx.lineTo(7 * s.scale, 12 * s.scale);
-      ctx.lineTo(0, 34 * s.scale);
-      ctx.lineTo(-7 * s.scale, 12 * s.scale);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = "#d86a9a";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-12 * s.scale, 12 * s.scale);
-      ctx.lineTo(12 * s.scale, 12 * s.scale);
-      ctx.stroke();
+      drawSwordShape(ctx, s.scale, SWORD_VIOLET);
       ctx.restore();
       if (!s.stuck && s.trail.length > 1) {
         ctx.save();

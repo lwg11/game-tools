@@ -8,8 +8,53 @@ import { H, TAU, W, clamp, rand } from "./common.js";
 import { WEAPONS } from "./levels.js";
 
 // 剑形绘制调色板：万剑归宗=金色，诛仙阵=粉紫，默认冰蓝
-const SWORD_GOLD = { blade: "#ffe9a8", glow: "#ffcf5c", edge: "rgba(255,243,200,.95)", guard: "#d8a03a", grip: "#8a6a2a", orb: "#ffd25e" };
-const SWORD_VIOLET = { blade: "#ffd8e8", glow: "#ff6a9a", edge: "rgba(255,255,255,.95)", guard: "#d86a9a", grip: "#8a4a6a", orb: "#ff8ab8" };
+export const SWORD_GOLD = { blade: "#ffe9a8", glow: "#ffcf5c", edge: "rgba(255,243,200,.95)", guard: "#d8a03a", grip: "#8a6a2a", orb: "#ffd25e" };
+export const SWORD_VIOLET = { blade: "#ffd8e8", glow: "#ff6a9a", edge: "rgba(255,255,255,.95)", guard: "#d86a9a", grip: "#8a4a6a", orb: "#ff8ab8" };
+
+/** 绘制一把完整的剑（剑刃 + 剑格 + 剑柄），单机与联机共用以保证外观一致 */
+export function drawSwordShape(ctx, scale = 1, pal = null) {
+  const P = pal || { blade: "#f0f8ff", glow: "#a8d8ff", edge: "rgba(255,255,255,.95)", guard: "#8ab8d8", grip: "#5a7a9a", orb: "#8ab8d8" };
+  ctx.scale(scale, scale);
+  // 剑刃（菱形，剑尖朝右）
+  ctx.fillStyle = P.blade;
+  ctx.shadowColor = P.glow;
+  ctx.shadowBlur = 16;
+  ctx.beginPath();
+  ctx.moveTo(26, 0);       // 剑尖
+  ctx.lineTo(6, -5);        // 刃口上
+  ctx.lineTo(-12, -3);     // 剑根上
+  ctx.lineTo(-12, 3);      // 剑根下
+  ctx.lineTo(6, 5);        // 刃口下
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // 剑脊寒芒
+  ctx.strokeStyle = P.edge;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(24, 0);
+  ctx.lineTo(-10, 0);
+  ctx.stroke();
+  // 剑格（护手）
+  ctx.strokeStyle = P.guard;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-12, -8);
+  ctx.lineTo(-12, 8);
+  ctx.stroke();
+  // 剑柄
+  ctx.strokeStyle = P.grip;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-12, 0);
+  ctx.lineTo(-22, 0);
+  ctx.stroke();
+  // 剑柄末端圆珠
+  ctx.fillStyle = P.orb;
+  ctx.beginPath();
+  ctx.arc(-23, 0, 2.5, 0, TAU);
+  ctx.fill();
+}
 
 export function mountCultivation(StoneWars) {
   Object.assign(StoneWars.prototype, {
@@ -458,47 +503,7 @@ export function mountCultivation(StoneWars) {
 
     /** 绘制一把完整的剑（剑刃 + 剑格 + 剑柄），pal 为颜色调色板 */
     _drawSwordShape(ctx, scale = 1, pal = null) {
-      const P = pal || { blade: "#f0f8ff", glow: "#a8d8ff", edge: "rgba(255,255,255,.95)", guard: "#8ab8d8", grip: "#5a7a9a", orb: "#8ab8d8" };
-      ctx.scale(scale, scale);
-      // 剑刃（菱形，剑尖朝右）
-      ctx.fillStyle = P.blade;
-      ctx.shadowColor = P.glow;
-      ctx.shadowBlur = 16;
-      ctx.beginPath();
-      ctx.moveTo(26, 0);       // 剑尖
-      ctx.lineTo(6, -5);        // 刃口上
-      ctx.lineTo(-12, -3);     // 剑根上
-      ctx.lineTo(-12, 3);      // 剑根下
-      ctx.lineTo(6, 5);        // 刃口下
-      ctx.closePath();
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      // 剑脊寒芒
-      ctx.strokeStyle = P.edge;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(24, 0);
-      ctx.lineTo(-10, 0);
-      ctx.stroke();
-      // 剑格（护手）
-      ctx.strokeStyle = P.guard;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-12, -8);
-      ctx.lineTo(-12, 8);
-      ctx.stroke();
-      // 剑柄
-      ctx.strokeStyle = P.grip;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(-22, 0);
-      ctx.stroke();
-      // 剑柄末端圆珠
-      ctx.fillStyle = P.orb;
-      ctx.beginPath();
-      ctx.arc(-23, 0, 2.5, 0, TAU);
-      ctx.fill();
+      drawSwordShape(ctx, scale, pal);
     },
 
   });
