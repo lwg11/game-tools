@@ -9,6 +9,7 @@
 import { Terrain } from "../terrain.js";
 import { Unit } from "../unit.js";
 import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
+import { weaponIcon } from "../icons.js";
 import { pvpWeaponPool } from "../core/pvp-config.js";
 import { toast } from "../../../assets/js/ui.js";
 
@@ -57,6 +58,8 @@ export class PvpBattleView {
     this.terrainDirty = false;
     this.selectedWeapon = null;
     this.moveDir = 0;
+    this.flip = false;
+    this.weaponBarExpanded = false;
     this.lastTurnTeam = -1;
     this.bannerTimer = 0;
     this.aim = {
@@ -87,6 +90,8 @@ export class PvpBattleView {
   begin(data) {
     this.mode = data.mode === "realtime" ? "realtime" : "turn";
     this.you = Number(data.you) || 0;
+    // 视角统一：无论自己是哪一方，我方永远显示在左侧
+    this.flip = this.you === 1;
     this.map = data.map;
     this.room = data.room || this.room;
     this.result = null;
@@ -110,6 +115,12 @@ export class PvpBattleView {
     this._buildWeapons();
     this._setTeamNames(data.players || []);
     this.root.hidden = false;
+    document.body.classList.add("pvp-in-battle");
+    this.weaponBarExpanded = false;
+    this._syncWeaponBar();
+    const modeLabel = document.getElementById("pvpModeLabel");
+    if (modeLabel) modeLabel.textContent = this.mode === "realtime" ? "实时开火" : "回合制";
+    document.getElementById("pvpRealtimeBadge")?.classList.toggle("show", this.mode === "realtime");
     this._banner(this.mode === "realtime" ? "实时开火 · 开始" : "战斗开始");
     if (!this.raf) {
       this.lastTs = performance.now();
@@ -148,38 +159,51 @@ export class PvpBattleView {
         }
         unit.tx = unit.x;
         unit.ty = unit.y;
+        // 我方血条始终绿色，敌方始终红色（与单机一致）
+        unit.hpFriendly = team === this.you;
         this.units.set(team * 3 + i, unit);
       }
     }
   }
 
   _setTeamNames(players) {
-    const a = players.find((p) => p.team === 0);
-    const b = players.find((p) => p.team === 1);
-    document.getElementById("pvpNameA").textContent = a ? a.name : "我方";
-    document.getElementById("pvpNameB").textContent = b ? b.name : "对手";
+    // 左侧始终是自己，右侧是对手
+    const me = players.find((p) => p.team === this.you);
+    const opp = players.find((p) => p.team !== this.you);
+    document.getElementById("pvpNameA").textContent = me ? me.name : "我方";
+    document.getElementById("pvpNameB").textContent = opp ? opp.name : "对手";
   }
 
   _buildWeapons() {
     const host = document.getElementById("pvpWeapons");
     if (!host) return;
     host.innerHTML = "";
-    for (const id of pvpWeaponPool(this.map.era)) {
+    pvpWeaponPool(this.map.era).forEach((id, index) => {
       const info = weaponLabel(id);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "pvp-weapon";
-      btn.dataset.weapon = id;
-      btn.innerHTML = `<b>${info.name}</b><span data-ammo>×0</span>`;
-      btn.addEventListener("click", () => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "weapon-card";
+      card.dataset.weapon = id;
+      card.innerHTML = `${weaponIcon(id)}<span class="w-name">${info.name}</span>`
+        + `<span class="w-ammo">×0</span><span class="w-key">${index + 1}</span><span class="w-cool"></span>`;
+      card.addEventListener("click", () => {
         if (!this._activeUnit() || this.result) return;
         this.selectedWeapon = id;
         this.view.selectedWeapon = id;
+        this.weaponBarExpanded = false;
+        this._syncWeaponBar();
         this._refreshWeapons();
       });
-      host.appendChild(btn);
-    }
+      host.appendChild(card);
+    });
     this._refreshWeapons();
+  }
+
+  _syncWeaponBar() {
+    const bar = document.getElementById("pvpWeaponBar");
+    if (!bar) return;
+    bar.classList.toggle("collapsed", !this.weaponBarExpanded);
+    bar.classList.toggle("expanded", this.weaponBarExpanded);
   }
 
   applyState(state) {
@@ -281,6 +305,7 @@ export class PvpBattleView {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
     this.root.hidden = true;
+    document.body.classList.remove("pvp-in-battle");
   }
 
   setRoom(room) {
@@ -345,10 +370,12 @@ export class PvpBattleView {
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    const pad = this.root.querySelector(".pvp-move-pad");
+    const pad = this.root.querySelector(".touch-pad");
     pad.querySelectorAll("[data-move]").forEach((btn) => {
-      const dir = btn.dataset.move === "left" ? -1 : 1;
+      const raw = btn.dataset.move === "left" ? -1 : 1;
       const set = (on) => {
+        // 画面镜像后，屏幕上的左右要与实际移动方向一致
+        const dir = raw * (this.flip ? -1 : 1);
         if (!on) {
           if (this.moveDir === dir) this._sendMove(0);
           return;
@@ -360,6 +387,10 @@ export class PvpBattleView {
       btn.addEventListener("pointerup", () => set(false));
       btn.addEventListener("pointerleave", () => set(false));
       btn.addEventListener("pointercancel", () => set(false));
+    });
+    document.getElementById("pvpWeaponToggle")?.addEventListener("click", () => {
+      this.weaponBarExpanded = !this.weaponBarExpanded;
+      this._syncWeaponBar();
     });
     document.getElementById("pvpJump").addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -374,8 +405,8 @@ export class PvpBattleView {
 
     window.addEventListener("keydown", (e) => {
       if (this.root.hidden) return;
-      if (["a", "arrowleft"].includes(e.key.toLowerCase())) this._sendMove(-1);
-      else if (["d", "arrowright"].includes(e.key.toLowerCase())) this._sendMove(1);
+      if (["a", "arrowleft"].includes(e.key.toLowerCase())) this._sendMove(this.flip ? 1 : -1);
+      else if (["d", "arrowright"].includes(e.key.toLowerCase())) this._sendMove(this.flip ? -1 : 1);
       else if (["w", "arrowup", " "].includes(e.key.toLowerCase())) {
         if (this._canAct()) this.handlers.jump?.();
       } else {
@@ -385,6 +416,8 @@ export class PvpBattleView {
           if (ids[n - 1]) {
             this.selectedWeapon = ids[n - 1];
             this.view.selectedWeapon = this.selectedWeapon;
+            this.weaponBarExpanded = false;
+            this._syncWeaponBar();
             this._refreshWeapons();
           }
         }
@@ -426,8 +459,10 @@ export class PvpBattleView {
 
   _canvasPoint(e) {
     const rect = this.canvas.getBoundingClientRect();
+    const screenX = ((e.clientX - rect.left) / rect.width) * W;
+    // 敌方视角时画面镜像，指针坐标需要换算回世界坐标
     return {
-      x: ((e.clientX - rect.left) / rect.width) * W,
+      x: this.flip ? W - screenX : screenX,
       y: ((e.clientY - rect.top) / rect.height) * H,
     };
   }
@@ -454,30 +489,25 @@ export class PvpBattleView {
     const s = this.state;
     if (!s) return;
     const timer = document.getElementById("pvpTimer");
-    const label = document.getElementById("pvpTurnLabel");
-    const wind = document.getElementById("pvpWind");
+    const modeLabel = document.getElementById("pvpModeLabel");
+    const turnNo = document.getElementById("pvpTurnNo");
     if (this.mode === "turn") {
       timer.textContent = `${Math.max(0, Math.ceil(s.turnLeft))}s`;
-      if (s.phase === "flying") label.textContent = "弹道结算";
-      else if (s.phase === "over") label.textContent = "对局结束";
-      else label.textContent = s.turnTeam === this.you ? "你的回合" : "对方回合";
+      if (s.phase === "flying") modeLabel.textContent = "弹道结算";
+      else if (s.phase === "over") modeLabel.textContent = "对局结束";
+      else modeLabel.textContent = s.turnTeam === this.you ? "你的回合" : "对方回合";
+      turnNo.parentElement.hidden = false;
+      turnNo.textContent = s.turnNo || 1;
     } else {
       const left = Math.max(0, Math.ceil(s.turnLeft));
       timer.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-      label.textContent = s.phase === "live" ? "实时对战" : "对局结束";
+      modeLabel.textContent = s.phase === "live" ? "实时对战" : "对局结束";
+      turnNo.parentElement.hidden = true;
     }
-    wind.textContent = `风 ${s.wind > 0 ? "→" : s.wind < 0 ? "←" : "·"} ${Math.abs(s.wind).toFixed(1)}`;
-
-    for (const team of [0, 1]) {
-      const host = document.getElementById(team === 0 ? "pvpHpA" : "pvpHpB");
-      const bars = host.querySelectorAll("i");
-      const list = s.units.filter((u) => u.t === team).sort((a, b) => (a.i % 3) - (b.i % 3));
-      list.forEach((u, idx) => {
-        const bar = bars[idx];
-        if (!bar) return;
-        bar.style.setProperty("--hp", `${Math.max(0, Math.round((u.hp / u.maxHp) * 100))}%`);
-      });
-    }
+    const windArrow = document.getElementById("pvpWindArrow");
+    const windVal = document.getElementById("pvpWindVal");
+    if (windArrow) windArrow.style.transform = `rotate(${s.wind > 0 ? 90 : s.wind < 0 ? -90 : 0}deg)`;
+    if (windVal) windVal.textContent = Math.abs(s.wind).toFixed(1);
 
     const active = this._activeUnit();
     const activeName = document.getElementById("pvpActiveName");
@@ -509,28 +539,36 @@ export class PvpBattleView {
     const active = this._activeUnit();
     const s = this.state;
     const su = s && active ? s.units.find((u) => u.i === active.team * 3 + active.index) : null;
-    host.querySelectorAll("[data-weapon]").forEach((btn) => {
-      const id = btn.dataset.weapon;
-      const ammoEl = btn.querySelector("[data-ammo]");
+    host.querySelectorAll("[data-weapon]").forEach((card) => {
+      const id = card.dataset.weapon;
+      const ammoEl = card.querySelector(".w-ammo");
+      const coolEl = card.querySelector(".w-cool");
       const ammo = su?.ammo?.[id] ?? 0;
       const cd = su?.cooldown?.[id] || 0;
-      const noAmmo = ammo <= 0;
-      if (ammoEl) ammoEl.textContent = cd > 0 ? `冷却 ${Math.ceil(cd)}` : `×${ammo}`;
-      btn.classList.toggle("active", id === this.selectedWeapon);
-      btn.classList.toggle("cool", noAmmo || cd > 0);
+      if (ammoEl) ammoEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : `×${ammo}`;
+      card.classList.toggle("selected", id === this.selectedWeapon);
+      card.classList.toggle("empty", ammo <= 0 || cd > 0);
+      if (coolEl) coolEl.style.display = cd > 0 ? "block" : "none";
     });
+    const icon = document.getElementById("pvpWtIcon");
+    if (icon) icon.innerHTML = weaponIcon(this.selectedWeapon);
+    const ammoTag = document.getElementById("pvpWtAmmo");
+    if (ammoTag) ammoTag.textContent = su ? String(su.ammo?.[this.selectedWeapon] ?? 0) : "";
+    const info = document.getElementById("pvpWeaponInfo");
+    if (info) {
+      const w = weaponLabel(this.selectedWeapon);
+      info.textContent = `${w.name} · 伤害 ${w.damage} · 范围 ${w.blast}`;
+    }
   }
 
   _banner(text) {
     const el = document.getElementById("pvpBanner");
     if (!el) return;
-    el.textContent = text;
-    el.hidden = false;
-    el.style.animation = "none";
-    void el.offsetWidth;
-    el.style.animation = "";
+    const txt = document.getElementById("pvpBannerText");
+    if (txt) txt.textContent = text;
+    el.classList.add("show");
     clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => { el.hidden = true; }, 1400);
+    this.bannerTimer = setTimeout(() => el.classList.remove("show"), 1500);
   }
 
   _toast(text) {
@@ -569,6 +607,11 @@ export class PvpBattleView {
     if (this.shake > 0.2) {
       ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
       this.shake *= 0.9;
+    }
+    // 我方永远在左侧：2 号位玩家把整个世界水平镜像
+    if (this.flip) {
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
     }
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     const colors = theme.sky || ["#1b2230", "#0d1118"];
@@ -616,12 +659,16 @@ export class PvpBattleView {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    ctx.restore();
+    // 文字不参与镜像，避免倒着显示
+    ctx.save();
     for (const t of this.texts) {
       ctx.globalAlpha = Math.max(0, t.life / t.max);
       ctx.fillStyle = t.color;
       ctx.font = "bold 17px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
       ctx.textAlign = "center";
-      ctx.fillText(t.text, t.x, t.y - (1 - t.life / t.max) * 26);
+      const tx = this.flip ? W - t.x : t.x;
+      ctx.fillText(t.text, tx, t.y - (1 - t.life / t.max) * 26);
     }
     ctx.globalAlpha = 1;
     ctx.restore();

@@ -571,7 +571,9 @@ export class Unit {
       this._roundRect(ctx, bx - 1, by - 1, bw + 2, 7, 3);
       ctx.stroke();
       const ratio = this.hp / this.maxHp;
-      ctx.fillStyle = this.team === 0
+      // hpFriendly 允许 PvP 按「我方/敌方」而不是队伍编号着色
+      const friendly = this.hpFriendly == null ? this.team === 0 : this.hpFriendly;
+      ctx.fillStyle = friendly
         ? (ratio > 0.5 ? "#7ddc91" : ratio > 0.25 ? "#ffcf6b" : "#ff7b6b")
         : "#ff8a7a";
       this._roundRect(ctx, bx, by, Math.max(0, bw * ratio), 5, 2.5);

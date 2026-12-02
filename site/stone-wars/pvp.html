@@ -8,7 +8,8 @@
   <title>石器大战 · 对战大厅</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/css/base.css">
-  <link rel="stylesheet" href="./pvp.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./pvp.css?v=4">
 </head>
 <body class="pvp-body">
   <div class="pvp-boot" id="pvpBoot">正在进入对战大厅…</div>
@@ -53,6 +54,11 @@
           <p>服务端权威结算，禁用金手指与关卡加成。匹配成功后自动进入战斗。</p>
         </div>
         <div class="pvp-hero-rank" id="pvpHeroRank">白银</div>
+      </div>
+
+      <div class="pvp-era">
+        <span class="pvp-era-label">匹配时代</span>
+        <div class="pvp-era-chips" id="pvpEraChips"></div>
       </div>
 
       <div class="pvp-mode-grid">
@@ -178,46 +184,56 @@
     </div>
   </div>
 
-  <!-- 战斗 -->
+  <!-- 战斗：复用单机的 stage / HUD / 操作栏结构，保证手感与布局一致 -->
   <section class="pvp-battle" id="pvpBattle" hidden>
-    <div class="pvp-stage-wrap">
-      <div class="pvp-stage">
+    <div class="stage-wrap">
+      <div class="stage">
         <canvas id="pvpCanvas" width="1280" height="720" aria-label="PvP 战斗画面"></canvas>
-        <div class="pvp-hud">
-          <div class="pvp-hud-top">
-            <div class="pvp-hud-team a">
-              <b id="pvpNameA">我方</b>
-              <div class="pvp-hp" id="pvpHpA"><i></i><i></i><i></i></div>
+        <div class="hud">
+          <div class="hud-bar">
+            <div class="hud-side">
+              <button class="hud-mini" id="pvpLeaveBtn" type="button" aria-label="退出对局">←</button>
+              <span class="hud-turn pvp-name" id="pvpNameA">我方</span>
             </div>
-            <div class="pvp-hud-center">
-              <div class="pvp-turn-label" id="pvpTurnLabel">准备中</div>
-              <div class="pvp-timer" id="pvpTimer">--</div>
-              <div class="pvp-wind" id="pvpWind">风 0.0</div>
+            <div class="hud-center">
+              <span class="hud-level" id="pvpModeLabel">回合制</span>
+              <span class="hud-turn">回合 <b id="pvpTurnNo">1</b></span>
+              <span class="hud-turn" id="pvpTimer">30s</span>
             </div>
-            <div class="pvp-hud-team b">
-              <b id="pvpNameB">对手</b>
-              <div class="pvp-hp" id="pvpHpB"><i></i><i></i><i></i></div>
+            <div class="hud-side right">
+              <div class="wind" id="pvpWindBox">
+                <span class="wind-label">风</span>
+                <i class="wind-arrow" id="pvpWindArrow"></i>
+                <b id="pvpWindVal">0.0</b>
+              </div>
+              <span class="hud-turn pvp-name" id="pvpNameB">对手</span>
+              <span class="pvp-ping" id="pvpPing"></span>
             </div>
           </div>
-          <div class="pvp-hud-bottom">
-            <span class="pvp-active" id="pvpActiveName">出战族人</span>
-            <div class="pvp-move"><i id="pvpMoveBar"></i></div>
-            <button class="pvp-mini" id="pvpSwitchBtn" type="button">切换</button>
-            <button class="pvp-mini danger" id="pvpLeaveBtn" type="button">退出</button>
-            <span class="pvp-ping" id="pvpPing"></span>
+          <div class="hud-status">
+            <span id="pvpActiveName">出战族人</span>
+            <div class="movebar" title="移动力"><i id="pvpMoveBar"></i></div>
+            <span class="weapon-info" id="pvpWeaponInfo">武器</span>
+            <button class="switch-unit" id="pvpSwitchBtn" type="button">切换</button>
           </div>
-          <div class="pvp-banner" id="pvpBanner" hidden></div>
-          <div class="pvp-aim-tip" id="pvpAimTip">按住拖动瞄准 · 松手发射</div>
+          <div class="aim-hint" id="pvpAimTip">按住拖动瞄准 · 松手发射</div>
+          <div class="realtime-badge" id="pvpRealtimeBadge">实时开火</div>
+          <div class="turn-banner" id="pvpBanner"><strong id="pvpBannerText">战斗开始</strong><span>消灭对方全部族人</span></div>
         </div>
       </div>
-    </div>
-    <div class="pvp-battle-controls">
-      <div class="pvp-move-pad">
-        <button data-move="left" type="button" aria-label="向左">←</button>
-        <button data-move="right" type="button" aria-label="向右">→</button>
+      <div class="touch-pad" id="pvpTouchPad">
+        <button class="pad-btn" data-move="left" type="button" aria-label="向左">←</button>
+        <button class="pad-btn" data-move="right" type="button" aria-label="向右">→</button>
       </div>
-      <button class="pvp-jump" id="pvpJump" type="button" aria-label="跳跃">↑<small>跳</small></button>
-      <div class="pvp-weapons" id="pvpWeapons"></div>
+      <button class="jump-btn" id="pvpJump" type="button" aria-label="跳跃"><span>↑</span><b>跳跃</b></button>
+      <div class="weapon-bar collapsed" id="pvpWeaponBar">
+        <button class="weapon-toggle" id="pvpWeaponToggle" type="button" aria-label="展开武器栏">
+          <span class="wt-icon" id="pvpWtIcon"></span>
+          <span class="wt-ammo" id="pvpWtAmmo"></span>
+          <span class="wt-arrow"></span>
+        </button>
+        <div class="weapon-list" id="pvpWeapons"></div>
+      </div>
     </div>
   </section>
 
@@ -238,6 +254,6 @@
 
   <div class="pvp-toast" id="pvpToast" hidden></div>
 
-  <script type="module" src="./js/pvp/boot.js?v=3"></script>
+  <script type="module" src="./js/pvp/boot.js?v=4"></script>
 </body>
 </html>

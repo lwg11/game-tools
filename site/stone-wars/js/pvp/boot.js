@@ -7,7 +7,7 @@
  */
 import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
-import { pvpRank } from "../core/pvp-config.js";
+import { pvpRank, PVP_ERAS, pvpEraName } from "../core/pvp-config.js";
 import { PvpBattleView } from "./battle.js";
 
 const PVP_BASE = "/games/api/pvp";
@@ -22,6 +22,7 @@ const S = {
   outgoing: [],
   presence: {},
   page: "battle",
+  era: "random",
   queueMode: null,
   queueSince: 0,
   queueRange: 0,
@@ -267,7 +268,7 @@ function handleMessage(msg) {
       if (msg.state === "searching") {
         S.queueMode = msg.mode;
         S.queueSince = msg.since || Date.now();
-        showQueue(msg.mode, S.queueSince);
+        showQueue(msg.mode, S.queueSince, msg.era || S.era);
       } else {
         hideQueue();
       }
@@ -277,7 +278,7 @@ function handleMessage(msg) {
       S.queueMode = null;
       S.roomCode = msg.code;
       sessionStorage.setItem(ROOM_KEY, msg.code);
-      toast("已找到对手，正在进入房间…");
+      toast(`已找到对手（${pvpEraName(msg.era)}），正在进入房间…`);
       break;
     case "room:state":
       if (msg.message) toast(msg.message);
@@ -343,7 +344,7 @@ function queueRange(since) {
   return Math.min(500, 100 + Math.floor(waited / 5) * 50);
 }
 
-function showQueue(mode, since) {
+function showQueue(mode, since, era = S.era) {
   S.queueMode = mode;
   S.queueSince = since;
   show($("pvpQueue"), true);
@@ -352,9 +353,10 @@ function showQueue(mode, since) {
   const tick = () => {
     const waited = Math.max(0, Math.floor((Date.now() - since) / 1000));
     const range = queueRange(since);
+    const eraText = pvpEraName(era);
     $("pvpQueueSub").textContent = range === Infinity
-      ? `已等待 ${waited} 秒 · 已取消分差限制`
-      : `已等待 ${waited} 秒 · 当前分差 ±${range}`;
+      ? `${eraText} · 已等待 ${waited} 秒 · 已取消分差限制`
+      : `${eraText} · 已等待 ${waited} 秒 · 当前分差 ±${range}`;
   };
   tick();
   queueTimer = setInterval(tick, 500);
@@ -375,8 +377,24 @@ function joinQueue(mode) {
   }
   if (S.room) return toast("请先退出当前房间");
   S.queueMode = mode;
-  wsSend({ t: "queue:join", mode });
-  showQueue(mode, Date.now());
+  wsSend({ t: "queue:join", mode, era: S.era });
+  showQueue(mode, Date.now(), S.era);
+}
+
+// 渲染时代选择胶囊（随机 / 石器 / 铁骑 / 火器 / 机械 / 修仙）
+function renderEraChips() {
+  const host = $("pvpEraChips");
+  if (!host) return;
+  host.innerHTML = PVP_ERAS.map((era) => (
+    `<button class="pvp-era-chip${S.era === era.id ? " active" : ""}" type="button"
+      data-era="${era.id}" title="${esc(era.name)}" style="--era:${era.color}">${esc(era.short)}</button>`
+  )).join("");
+}
+
+function setEra(era) {
+  if (S.queueMode) return toast("匹配中不能切换时代，请先取消匹配");
+  S.era = era;
+  renderEraChips();
 }
 
 // ---------------------------------------------------------------- 房间
@@ -712,6 +730,11 @@ function bindUi() {
   document.querySelectorAll("[data-queue]").forEach((btn) => {
     btn.addEventListener("click", () => joinQueue(btn.dataset.queue));
   });
+  $("pvpEraChips").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-era]");
+    if (chip) setEra(chip.dataset.era);
+  });
+  renderEraChips();
   $("pvpQueueCancel").addEventListener("click", () => {
     wsSend({ t: "queue:leave" });
     hideQueue();
