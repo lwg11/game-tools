@@ -23,6 +23,24 @@ export const PVP_RECONNECT_TURN = 60;
 export const PVP_RECONNECT_REALTIME = 30;
 
 /**
+ * 可匹配的时代。
+ * random 表示不限制时代，匹配时会与任意时代兼容。
+ */
+export const PVP_ERAS = [
+  { id: "random", name: "随机时代", short: "随机", color: "#ffd27c" },
+  { id: "stone", name: "石器时代", short: "石器", color: "#d8b06a" },
+  { id: "iron", name: "铁骑时代", short: "铁骑", color: "#9fb0c2" },
+  { id: "gun", name: "火器时代", short: "火器", color: "#ffa15c" },
+  { id: "mech", name: "机械时代", short: "机械", color: "#6fe8ff" },
+  { id: "cultivation", name: "修仙时代", short: "修仙", color: "#c8a8ff" },
+];
+
+export function pvpEraName(id) {
+  const era = PVP_ERAS.find((e) => e.id === id);
+  return era ? era.name : "随机时代";
+}
+
+/**
  * 竞技地图池。
  * id 沿用关卡编号，只用于地形材质/障碍数量；seed 固定，保证前后端生成同一张图。
  */
@@ -35,6 +53,8 @@ export const PVP_MAPS = [
   { key: "dunes", name: "黄沙沙丘", id: 5, era: "gun", style: "dunes", theme: "dawn", seed: 72106 },
   { key: "volcano", name: "熔岩火山", id: 3, era: "mech", style: "volcano", theme: "volcano", seed: 72107 },
   { key: "pyramid", name: "机械金字塔", id: 1, era: "mech", style: "pyramid", theme: "night", seed: 72108 },
+  { key: "floatpeak", name: "浮空仙峰", id: 42, era: "cultivation", style: "floatpeak", theme: "immortal", seed: 72109 },
+  { key: "penglai", name: "蓬莱仙岛", id: 44, era: "cultivation", style: "penglai", theme: "penglai", seed: 72110 },
 ];
 
 /** 各时代 PvP 武器池：只含轨迹确定、服务端可稳定复现的武器 */
@@ -43,6 +63,7 @@ export const PVP_WEAPON_POOL = {
   iron: ["crossbow", "cannon", "firebomb", "flare"],
   gun: ["rifle", "mortar", "rocket", "molotov"],
   mech: ["laser", "railgun", "gravity", "cannon"],
+  cultivation: ["sword", "fireball", "thunder", "storm"],
 };
 
 /** 每个单位每种武器的弹药数（按武器 id 统一配置） */
@@ -51,6 +72,7 @@ export const PVP_AMMO = {
   crossbow: 8, cannon: 5, firebomb: 4, flare: 4,
   rifle: 12, mortar: 5, rocket: 4, molotov: 4,
   laser: 10, railgun: 6, gravity: 4,
+  sword: 8, fireball: 5, thunder: 4, storm: 3,
 };
 
 /** 双方出生点（像素 x，y 由地形地表决定） */

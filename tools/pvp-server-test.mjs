@@ -192,17 +192,19 @@ try {
   check("好友在线状态为 true", friendList.friends.find((f) => f.id === b.user.id)?.online === true);
 
   // 匹配：双方进入同模式队列，积分相同应立即匹配
-  wsA.send(JSON.stringify({ t: "queue:join", mode: "turn" }));
-  wsB.send(JSON.stringify({ t: "queue:join", mode: "turn" }));
+  wsA.send(JSON.stringify({ t: "queue:join", mode: "turn", era: "cultivation" }));
+  wsB.send(JSON.stringify({ t: "queue:join", mode: "turn", era: "random" }));
   const foundA = await take(msgsA, (m) => m.t === "match:found", 8000);
   const foundB = await take(msgsB, (m) => m.t === "match:found", 8000);
   check("双方匹配成功", foundA.code === foundB.code, `${foundA.code} vs ${foundB.code}`);
+  check("匹配沿用指定时代", foundA.era === "cultivation" && foundB.era === "cultivation", `${foundA.era}/${foundB.era}`);
   const code = foundA.code;
 
   const startA = await take(msgsA, (m) => m.t === "battle:start", 10000);
   const startB = await take(msgsB, (m) => m.t === "battle:start", 10000);
   check("倒计时后开始对战", startA.t === "battle:start" && startA.you === 0 && startB.you === 1, JSON.stringify(startA));
   check("对战地图包含种子", Boolean(startA.map?.seed && startA.map?.era));
+  check("对战地图匹配所选时代", startA.map?.era === "cultivation", startA.map?.era);
 
   // 回合制权限：B 非当前回合开火应被拒绝
   wsB.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0, power: 0.8 }));
@@ -211,7 +213,7 @@ try {
 
   // A 开火，等待回合切换
   const pool = startA.map.era;
-  const weapon = { stone: "spear", iron: "crossbow", gun: "rifle", mech: "laser" }[pool] || "spear";
+  const weapon = { stone: "spear", iron: "crossbow", gun: "rifle", mech: "laser", cultivation: "sword" }[pool] || "spear";
   wsA.send(JSON.stringify({ t: "battle:fire", weapon, angle: 0.15, power: 0.9 }));
   await waitFor(() => msgsA.some((m) => m.t === "battle:state" && m.state.turnTeam === 1), 15000, 60);
   check("开火后切换到对方回合", true);

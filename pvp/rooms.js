@@ -12,12 +12,13 @@
 import { randomInt } from "node:crypto";
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
 import {
-  PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN,
+  PVP_ERAS, PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN,
 } from "../site/stone-wars/js/core/pvp-config.js";
 import { SNAPSHOT_EVERY, TICK_MS } from "./config.js";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MODES = new Set(["turn", "realtime"]);
+const QUEUE_ERAS = new Set(["random", ...PVP_ERAS.filter((e) => e.id !== "random").map((e) => e.id)]);
 const QUEUE_MAX_WAIT = 45;
 const ROOM_WAIT_TIMEOUT = 5 * 60 * 1000;
 const ROOM_OVER_TIMEOUT = 2 * 60 * 1000;
@@ -46,19 +47,20 @@ export class RoomManager {
   }
 
   // ------------------------------------------------------------ 队列 / 房间入口
-  joinQueue(ws, mode) {
+  joinQueue(ws, mode, era) {
     if (!MODES.has(mode)) return this._err(ws, "未知对战模式");
+    const pick = QUEUE_ERAS.has(era) ? era : "random";
     if (this.userRoom.has(ws.user.id)) this.leaveRoom(ws);
     const existing = this.userQueue.get(ws.user.id);
     if (existing) this._removeQueue(existing);
     const entry = {
       userId: ws.user.id, name: ws.user.name, rating: ws.profile?.rating || 1000,
-      since: Date.now(), ws, mode,
+      since: Date.now(), ws, mode, era: pick,
     };
     this.queues[mode].push(entry);
     this.userQueue.set(ws.user.id, entry);
     this.deps.onStatus(ws.user.id, "queue");
-    this._send(ws, { t: "queue", state: "searching", mode, since: entry.since, range: this._range(entry.since) });
+    this._send(ws, { t: "queue", state: "searching", mode, era: pick, since: entry.since, range: this._range(entry.since) });
   }
 
   leaveQueue(ws) {
@@ -284,6 +286,7 @@ export class RoomManager {
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (a.userId === b.userId) continue;
+        if (!this._eraCompatible(a.era, b.era)) continue;
         const range = Math.min(this._range(a.since), this._range(b.since));
         if (Math.abs((a.rating || 1000) - (b.rating || 1000)) > range) continue;
         list.splice(j, 1);
@@ -299,6 +302,8 @@ export class RoomManager {
 
   _createMatchedRoom(a, b, mode) {
     const room = this._newRoom(mode, true);
+    // 一方随机则跟随另一方指定的时代；双方都随机则随机
+    room.era = a.era === "random" ? b.era : a.era;
     room.hostId = a.userId;
     for (const [entry, team] of [[a, 0], [b, 1]]) {
       const player = this._makePlayer(entry.ws, team);
@@ -311,6 +316,7 @@ export class RoomManager {
       this._send(p.ws, {
         t: "match:found",
         code: room.code, mode,
+        era: room.era,
         players: this._players(room),
         you: p.team,
         opponent: this._players(room).find((x) => x.team !== p.team),
@@ -320,12 +326,17 @@ export class RoomManager {
     this._startCountdown(room);
   }
 
+  _eraCompatible(a, b) {
+    return !a || !b || a === "random" || b === "random" || a === b;
+  }
+
   // ------------------------------------------------------------ 内部：房间
   _newRoom(mode, rated) {
     const room = {
       code: this._newCode(),
       mode,
       rated,
+      era: "random",
       status: "waiting",
       hostId: null,
       players: [],
@@ -388,7 +399,10 @@ export class RoomManager {
       room.status = "waiting";
       return;
     }
-    room.map = PVP_MAPS[randomInt(PVP_MAPS.length)];
+    const pool = room.era && room.era !== "random"
+      ? PVP_MAPS.filter((m) => m.era === room.era)
+      : PVP_MAPS;
+    room.map = (pool.length ? pool : PVP_MAPS)[randomInt((pool.length ? pool : PVP_MAPS).length)];
     room.core = new BattleCore({
       mode: room.mode,
       map: room.map,
@@ -538,7 +552,7 @@ export class RoomManager {
   _state(room) {
     return {
       code: room.code, mode: room.mode, rated: room.rated, status: room.status,
-      hostId: room.hostId, players: this._players(room),
+      era: room.era, hostId: room.hostId, players: this._players(room),
     };
   }
 

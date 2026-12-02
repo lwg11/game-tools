@@ -207,7 +207,7 @@ async function handleMessage(ws, msg) {
       });
     }
     case "queue:join":
-      return rooms.joinQueue(ws, msg.mode);
+      return rooms.joinQueue(ws, msg.mode, msg.era);
     case "queue:leave":
       return rooms.leaveQueue(ws);
     case "room:create":
