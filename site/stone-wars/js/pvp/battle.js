@@ -8,9 +8,11 @@
  */
 import { Terrain } from "../terrain.js";
 import { Unit } from "../unit.js";
+import { Projectile } from "../projectile.js";
 import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
 import { weaponIcon } from "../icons.js";
-import { pvpWeaponPool } from "../core/pvp-config.js";
+import { PVP_SPAWNS, pvpWeaponPool } from "../core/pvp-config.js";
+import { drawHeldWeapon } from "../weapon-art.js";
 import { toast } from "../../../assets/js/ui.js";
 
 const W = WORLD.w;
@@ -48,6 +50,10 @@ export class PvpBattleView {
     this.theme = THEMES.day;
     this.units = new Map();
     this.projectiles = [];
+    this.swordRain = [];
+    this.skyBolts = [];
+    this.swordFormation = [];
+    this.fires = [];
     this.particles = [];
     this.rings = [];
     this.texts = [];
@@ -62,9 +68,12 @@ export class PvpBattleView {
     this.weaponBarExpanded = false;
     this.lastTurnTeam = -1;
     this.bannerTimer = 0;
+    this.eraId = "stone";
+    this.unitCount = 3;
+    this.weaponPool = [];
     this.aim = {
       active: false, angle: -0.6, power: 0.7,
-      startWorld: null, dragLen: 0, maxDrag: 0,
+      startWorld: null, currentWorld: null, dragLen: 0, maxDrag: 0,
     };
     this.view = {
       terrain: null,
@@ -97,19 +106,33 @@ export class PvpBattleView {
     this.result = null;
     this.state = null;
     this.projectiles = [];
+    this.swordRain = [];
+    this.skyBolts = [];
+    this.swordFormation = [];
+    this.fires = [];
     this.particles = [];
     this.rings = [];
     this.texts = [];
     this.shake = 0;
     this.aim.active = false;
+    this.aim.startWorld = null;
+    this.aim.currentWorld = null;
     this.moveDir = 0;
     this.lastTurnTeam = -1;
     this.terrain = new Terrain({ ...this.map, player: [], enemies: [] });
     if (data.terrain) this.applyTerrain(data.terrain);
     this.theme = THEMES[this.map.theme] || THEMES.day;
+    const settings = data.settings || data.room?.settings || this.room?.settings || {};
+    this.eraId = settings.era && ERAS[settings.era] ? settings.era : this.map.era;
+    this.unitCount = clamp(Math.round(Number(settings.unitCount) || 3), 1, 5);
+    this.weaponPool = (Array.isArray(settings.weapons) && settings.weapons.length
+      ? settings.weapons
+      : pvpWeaponPool(this.eraId)
+    ).filter((id) => WEAPONS[id]);
+    if (!this.weaponPool.length) this.weaponPool = [...pvpWeaponPool(this.eraId)];
     this.view.terrain = this.terrain;
-    this.view.era = ERAS[this.map.era] || ERAS.stone;
-    this.selectedWeapon = pvpWeaponPool(this.map.era)[0];
+    this.view.era = ERAS[this.eraId] || ERAS.stone;
+    this.selectedWeapon = this.weaponPool[0];
     this.view.selectedWeapon = this.selectedWeapon;
     this._buildUnits(data.players || []);
     this._buildWeapons();
@@ -140,28 +163,23 @@ export class PvpBattleView {
 
   _buildUnits(players) {
     this.units.clear();
+    const spawns = PVP_SPAWNS;
     for (let team = 0; team < 2; team++) {
       const player = players.find((p) => p.team === team);
       const name = player ? player.name : `玩家${team + 1}`;
-      for (let i = 0; i < 3; i++) {
+      const xs = spawns[team] || spawns[0];
+      for (let i = 0; i < this.unitCount; i++) {
+        const x = xs[i] ?? xs[xs.length - 1] + (i - xs.length + 1) * 46 * (team ? -1 : 1);
+        // 双方外观沿用单机：我方 = 玩家配色，敌方 = 野人配色（皮肤/头带/装束都不同）
         const unit = new Unit(
-          this.view, team,
-          team === 0 ? 84 + i * 56 : 1196 - i * 56, 300,
+          this.view, team, x, 300,
           "grunt", 100, i, `${name}·${i + 1}`,
         );
-        // 双方都是玩家配色：覆盖敌方默认皮肤
-        if (team === 1) {
-          unit.skin = "#e2a06b";
-          unit.cloth = { stone: "#8c5a3a", iron: "#8c99a6", gun: "#b5533a", mech: "#2f7f8c" }[this.map.era] || "#8c5a3a";
-          unit.band = "#ffcf7a";
-          unit.scale = 1;
-          unit.mount = false;
-        }
         unit.tx = unit.x;
         unit.ty = unit.y;
         // 我方血条始终绿色，敌方始终红色（与单机一致）
         unit.hpFriendly = team === this.you;
-        this.units.set(team * 3 + i, unit);
+        this.units.set(team * this.unitCount + i, unit);
       }
     }
   }
@@ -178,7 +196,7 @@ export class PvpBattleView {
     const host = document.getElementById("pvpWeapons");
     if (!host) return;
     host.innerHTML = "";
-    pvpWeaponPool(this.map.era).forEach((id, index) => {
+    this.weaponPool.forEach((id, index) => {
       const info = weaponLabel(id);
       const card = document.createElement("button");
       card.type = "button";
@@ -233,6 +251,13 @@ export class PvpBattleView {
       unit.maxHp = su.maxHp;
       unit.alive = su.alive;
       unit.facing = su.facing || unit.facing;
+      unit.shield = su.shield || 0;
+      unit.shieldT = su.shieldT || 0;
+      unit.slowT = su.slowT || 0;
+      unit.slowSrc = unit.slowT > 0 ? "soulchain" : null;
+      unit.poisonT = su.poisonT || 0;
+      unit.regenT = su.regenT || 0;
+      unit.markT = su.markT || 0;
     }
     this._applyProjectiles(state.projectiles || []);
     this._updateHud();
@@ -244,16 +269,26 @@ export class PvpBattleView {
       seen.add(p.i);
       let cur = this.projectiles.find((x) => x.i === p.i);
       if (!cur) {
-        cur = { ...p, x: p.x, y: p.y, tx: p.x, ty: p.y };
+        // 复用单机 Projectile 的绘制，保证弹道外观与单机完全一致
+        cur = new Projectile({}, p.type, p.x, p.y, p.vx, p.vy, p.t);
+        cur.i = p.i;
+        cur.tx = p.x;
+        cur.ty = p.y;
+        cur.fuse = typeof p.fuse === "number" ? p.fuse : null;
+        cur.age = p.age || 0;
         this.projectiles.push(cur);
       } else {
         cur.tx = p.x;
         cur.ty = p.y;
         cur.vx = p.vx;
         cur.vy = p.vy;
-        cur.type = p.type;
-        cur.t = p.t;
+        if (typeof p.fuse === "number") cur.fuse = p.fuse;
+        if (typeof p.age === "number") cur.age = p.age;
       }
+      // 记录服务器快照点，渲染时用速度外推补足 20Hz 网络间隔
+      cur.snapX = p.x;
+      cur.snapY = p.y;
+      cur.snapT = performance.now();
     }
     this.projectiles = this.projectiles.filter((p) => seen.has(p.i));
   }
@@ -271,11 +306,73 @@ export class PvpBattleView {
         this._spawnHit(ev.x, ev.y);
       } else if (ev.type === "shot") {
         this._spawnHit(ev.x, ev.y);
+      } else if (ev.type === "damage") {
+        this._pushText(ev.x, ev.y, `-${ev.amount}`, ev.team === this.you ? "#ff9f93" : "#ffe08a");
+      } else if (ev.type === "block") {
+        this._pushText(ev.x, ev.y, "格挡", "#ffd25e");
+      } else if (ev.type === "mark") {
+        this._pushText(ev.x, ev.y, "标记", "#ffd25e");
+      } else if (ev.type === "markPop") {
+        this._pushText(ev.x, ev.y, "破绽", "#ff8a5a");
+      } else if (ev.type === "slow") {
+        this._pushText(ev.x, ev.y, "减速", "#b48ce8");
+      } else if (ev.type === "poison") {
+        this._pushText(ev.x, ev.y, "中毒", "#8aff6a");
+      } else if (ev.type === "terrain") {
+        this.applyTerrain(ev);
+      } else if (ev.type === "swordrain") {
+        this._spawnSwordRainFx(ev);
+      } else if (ev.type === "swordrainHit") {
+        if (this.terrain && ev.radius > 0) {
+          this.terrain.carve(ev.x, ev.y, ev.radius, ev.power);
+          this.terrainDirty = true;
+        }
+        this._spawnHit(ev.x, ev.y);
+      } else if (ev.type === "skybolt") {
+        this._spawnSkyBoltFx(ev);
+      } else if (ev.type === "lightningStrike") {
+        this._spawnExplosion(ev.x, ev.y, ev.radius * 0.4, "#fff8c8");
+        this.shake = Math.max(this.shake, ev.main ? 10 : 5);
+      } else if (ev.type === "formation") {
+        this._spawnFormationFx(ev);
+      } else if (ev.type === "formationStrike") {
+        this._spawnExplosion(ev.x, ev.y, ev.radius * 0.5, "#ff6a9a");
+        this.shake = Math.max(this.shake, ev.big ? 12 : 5);
+      } else if (ev.type === "poisoncloud") {
+        this._spawnPoisonFx(ev);
+      } else if (ev.type === "fire") {
+        this.fires.push({
+          x: ev.x, y: ev.y, r: ev.r || 30, life: ev.life || 1.4,
+          max: ev.life || 1.4, acc: 0,
+        });
+      } else if (ev.type === "stonewall") {
+        this._pushText(ev.x, ev.y - 30, ev.placed ? "搬山" : "落石", "#c8b8a8");
+        this._spawnExplosion(ev.x, ev.y, 22, "#c8b8a8");
+      } else if (ev.type === "buff") {
+        this._pushText(ev.x, ev.y - 40, ev.text || "增益", ev.color || "#ffd25e");
+        for (let i = 0; i < 10; i++) {
+          const a = Math.random() * Math.PI * 2;
+          this.particles.push({
+            x: ev.x, y: ev.y,
+            vx: Math.cos(a) * 60, vy: Math.sin(a) * 60 - 30,
+            life: 0.5, max: 0.5, size: 2.6, color: ev.color || "#ffd25e",
+          });
+        }
+      } else if (ev.type === "teleport") {
+        this._spawnExplosion(ev.x, ev.y, 24, "#6fe8ff");
+        this._spawnHit(ev.x, ev.y);
+      } else if (ev.type === "mendAnchor") {
+        this._pushText(ev.x, ev.y - 40, "补天锚定", "#a8ffd8");
+      } else if (ev.type === "mendRewind") {
+        this._banner("补天回溯");
+        this.rings.push({ x: ev.x, y: ev.y, r: 280, life: 0.6, max: 0.6, color: "#a8ffd8" });
       } else if (ev.type === "death") {
         this._pushText(ev.x, ev.y - 70, "倒下", "#ffb3b3");
         this._spawnExplosion(ev.x, ev.y - 20, 18, "#ffb3b3");
       } else if (ev.type === "turn") {
         this.aim.active = false;
+        this.aim.startWorld = null;
+        this.aim.currentWorld = null;
         this.moveDir = 0;
       } else if (ev.type === "skip") {
         this._banner(ev.team === this.you ? "超时，本回合空过" : "对方超时");
@@ -322,9 +419,16 @@ export class PvpBattleView {
       const p = this._canvasPoint(e);
       this.aim.active = true;
       this.aim.startWorld = p;
+      this.aim.currentWorld = p;
       this.aim.dragLen = 0;
       this.aim.maxDrag = 0;
       this.aim.power = 0.1;
+      // 拖动瞄准时自动收起武器栏，避免遮挡弹道（与单机一致）
+      if (this.weaponBarExpanded) {
+        this.weaponBarExpanded = false;
+        this._syncWeaponBar();
+      }
+      document.getElementById("pvpWeaponBar")?.classList.add("aiming");
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!this.aim.active) return;
@@ -332,6 +436,7 @@ export class PvpBattleView {
       const u = this._activeUnit();
       if (!u) return;
       const p = this._canvasPoint(e);
+      this.aim.currentWorld = p;
       const dx = p.x - this.aim.startWorld.x;
       const dy = p.y - this.aim.startWorld.y;
       const len = Math.hypot(dx, dy);
@@ -355,8 +460,10 @@ export class PvpBattleView {
       const power = this.aim.power;
       this.aim.active = false;
       this.aim.startWorld = null;
+      this.aim.currentWorld = null;
       this.aim.dragLen = 0;
       this.aim.maxDrag = 0;
+      document.getElementById("pvpWeaponBar")?.classList.remove("aiming");
       if (tap) {
         toast("按住朝射击方向拖远一点，松手发射");
         return;
@@ -367,6 +474,8 @@ export class PvpBattleView {
     canvas.addEventListener("pointercancel", () => {
       this.aim.active = false;
       this.aim.startWorld = null;
+      this.aim.currentWorld = null;
+      document.getElementById("pvpWeaponBar")?.classList.remove("aiming");
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -411,8 +520,8 @@ export class PvpBattleView {
         if (this._canAct()) this.handlers.jump?.();
       } else {
         const n = Number(e.key);
-        if (n >= 1 && n <= 6) {
-          const ids = pvpWeaponPool(this.map?.era);
+        if (n >= 1 && n <= 9) {
+          const ids = this.weaponPool;
           if (ids[n - 1]) {
             this.selectedWeapon = ids[n - 1];
             this.view.selectedWeapon = this.selectedWeapon;
@@ -444,9 +553,9 @@ export class PvpBattleView {
   }
 
   _activeUnit() {
-    if (!this.state) return this.units.get(this.you * 3) || null;
+    if (!this.state) return this.units.get(this.you * this.unitCount) || null;
     const idx = this.state.active?.[this.you] ?? 0;
-    return this.units.get(this.you * 3 + idx) || null;
+    return this.units.get(this.you * this.unitCount + idx) || null;
   }
 
   _isActiveUnit(u) {
@@ -468,20 +577,7 @@ export class PvpBattleView {
   }
 
   _drawWeapon(ctx, type, x, y, angle, scale) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.strokeStyle = "#e6d3a8";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(28 * (scale || 1), 0);
-    ctx.stroke();
-    ctx.fillStyle = "#ffd27c";
-    ctx.beginPath();
-    ctx.arc(28 * (scale || 1), 0, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawHeldWeapon(ctx, type, x, y, angle, scale);
   }
 
   // ------------------------------------------------------------ HUD
@@ -538,22 +634,28 @@ export class PvpBattleView {
     if (!host) return;
     const active = this._activeUnit();
     const s = this.state;
-    const su = s && active ? s.units.find((u) => u.i === active.team * 3 + active.index) : null;
+    const su = s && active ? s.units.find((u) => u.i === active.team * this.unitCount + active.index) : null;
     host.querySelectorAll("[data-weapon]").forEach((card) => {
       const id = card.dataset.weapon;
       const ammoEl = card.querySelector(".w-ammo");
       const coolEl = card.querySelector(".w-cool");
       const ammo = su?.ammo?.[id] ?? 0;
       const cd = su?.cooldown?.[id] || 0;
-      if (ammoEl) ammoEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : `×${ammo}`;
+      const lock = Math.max(0, (su?.turnLock?.[id] || 0) - (s?.turnNo || 1));
+      if (ammoEl) {
+        ammoEl.textContent = lock > 0 ? `${lock}回合` : cd > 0 ? `${Math.ceil(cd)}s` : (ammo >= 9999 ? "∞" : `×${ammo}`);
+      }
       card.classList.toggle("selected", id === this.selectedWeapon);
-      card.classList.toggle("empty", ammo <= 0 || cd > 0);
-      if (coolEl) coolEl.style.display = cd > 0 ? "block" : "none";
+      card.classList.toggle("empty", (ammo <= 0 && ammo < 9999) || cd > 0 || lock > 0);
+      if (coolEl) coolEl.style.display = cd > 0 || lock > 0 ? "block" : "none";
     });
     const icon = document.getElementById("pvpWtIcon");
     if (icon) icon.innerHTML = weaponIcon(this.selectedWeapon);
     const ammoTag = document.getElementById("pvpWtAmmo");
-    if (ammoTag) ammoTag.textContent = su ? String(su.ammo?.[this.selectedWeapon] ?? 0) : "";
+    if (ammoTag) {
+      const n = su?.ammo?.[this.selectedWeapon] ?? 0;
+      ammoTag.textContent = su ? (n >= 9999 ? "∞" : String(n)) : "";
+    }
     const info = document.getElementById("pvpWeaponInfo");
     if (info) {
       const w = weaponLabel(this.selectedWeapon);
@@ -586,11 +688,28 @@ export class PvpBattleView {
       unit.y += (unit.ty - unit.y) * Math.min(1, dt * 16);
       unit.flash = Math.max(0, (unit.flash || 0) - dt);
       unit.walkPhase += Math.abs(unit.x - unit.tx) > 2 ? dt * 8 : 0;
+      unit.hoverH = this.eraId === "cultivation"
+        ? 8 + Math.sin(this.time * 2 + unit.index) * 3
+        : 0;
     }
     for (const p of this.projectiles) {
-      p.x += (p.tx - p.x) * Math.min(1, dt * 22);
-      p.y += (p.ty - p.y) * Math.min(1, dt * 22);
+      // 以最近快照为锚点做短时外推，避免 20Hz 状态包造成弹道跳动
+      const age = Math.min(0.12, (performance.now() - (p.snapT || performance.now())) / 1000);
+      const ex = (p.snapX ?? p.x) + (p.vx || 0) * age;
+      const ey = (p.snapY ?? p.y) + (p.vy || 0) * age;
+      const k = Math.min(1, dt * 20);
+      p.x += (ex - p.x) * k;
+      p.y += (ey - p.y) * k;
+      p.rotation = Math.atan2(p.vy || 0, p.vx || 0);
+      p.age += dt;
+      if (typeof p.fuse === "number") p.fuse = Math.max(0, p.fuse - dt);
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > (p.kind === "laser" ? 8 : 16)) p.trail.shift();
     }
+    this._updateSwordRainFx(dt);
+    this._updateSkyBoltFx(dt);
+    this._updateFormationFx(dt);
+    this._updateFireFx(dt);
     this._updateEffects(dt);
     if (this.terrainDirty && this.terrain) {
       this.terrain.redraw(this.theme);
@@ -626,10 +745,6 @@ export class PvpBattleView {
       if (this.terrain.canvas) ctx.drawImage(this.terrain.canvas, 0, 0);
       this.terrain.drawPlatforms(ctx, theme);
     }
-    // 弹道
-    for (const p of this.projectiles) this._drawProjectile(ctx, p);
-    // 瞄准预览
-    if (this.aim.active) this._drawAimPreview(ctx);
     // 单位（Unit.draw 对敌方单位使用 aiAim 表现瞄准，这里补上本端瞄准信息）
     const units = [...this.units.values()].sort((a, b) => (a.y - b.y));
     for (const unit of units) {
@@ -638,7 +753,47 @@ export class PvpBattleView {
         ? { angle: this.aim.angle, weapon: { id: this.selectedWeapon } }
         : null;
       try { unit.draw(ctx, this.view); } catch { /* 单个单位绘制失败不影响整局 */ }
+      // 状态光环（护盾 / 中毒 / 回春）
+      if (unit.alive && unit.shield > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,210,94,.65)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(unit.x, unit.y - 34, 24, 34, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (unit.alive && unit.poisonT > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = "rgba(138,255,106,.18)";
+        ctx.beginPath();
+        ctx.arc(unit.x, unit.y - 34, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (unit.alive && unit.regenT > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = "rgba(106,255,168,.2)";
+        ctx.beginPath();
+        ctx.arc(unit.x, unit.y - 34, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
+    // 火焰残留
+    this._drawFireFx(ctx);
+    // 弹道（直接复用单机 Projectile.draw，外观完全一致）
+    for (const p of this.projectiles) {
+      try { p.draw(ctx); } catch { /* 单个弹道绘制异常不影响整局 */ }
+    }
+    // 修仙神通特效
+    this._drawSwordRainFx(ctx);
+    this._drawSkyBoltFx(ctx);
+    this._drawFormationFx(ctx);
+    // 瞄准预览与力度轮盘（与单机一致：只在拖动瞄准时显示）
+    if (this._canAct() && this.aim.active) this._drawPlayerAim(ctx);
     // 粒子
     for (const pt of this.particles) {
       const alpha = Math.max(0, pt.life / pt.max);
@@ -689,56 +844,502 @@ export class PvpBattleView {
     ctx.fill();
   }
 
-  _drawProjectile(ctx, p) {
-    const w = WEAPONS[p.type] || {};
-    const color = w.color || "#ffd27c";
+  /** 镜像画布下的文字需要再翻一次，保证方向正确 */
+  _txt(ctx, text, x, y) {
+    if (this.flip) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(-1, 1);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillText(text, x, y);
+    }
+  }
+
+  /** 瞄准辅助线 + 力度轮盘（与单机 _drawPlayerAim 完全一致） */
+  _drawPlayerAim(ctx) {
+    const u = this._activeUnit();
+    if (!u || !u.alive) return;
+    const w = WEAPONS[this.selectedWeapon];
+    if (!w) return;
+    const su = this.state?.units?.find((x) => x.i === u.team * this.unitCount + u.index);
+    const ammo = su?.ammo?.[this.selectedWeapon];
+    if (typeof ammo === "number" && ammo <= 0) return;
+    const ox = u.x;
+    const oy = u.y - 44;
+    const pts = this._previewPath(ox, oy, this.aim.angle, this.aim.power, w, this.you);
     ctx.save();
-    const speed = Math.hypot(p.vx || 0, p.vy || 0) || 1;
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 3;
+    // 引导线 + 强调点，手机上也能看清落点
+    ctx.strokeStyle = w.color || "#ffd27c";
+    ctx.globalAlpha = 0.26;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(p.x - (p.vx / speed) * 26, p.y - (p.vy / speed) * 26);
+    pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
     ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = w.color || "#ffd27c";
+    for (let i = 3; i < pts.length; i += 4) {
+      const f = i / pts.length;
+      ctx.globalAlpha = 0.45 + 0.5 * (1 - f);
+      ctx.beginPath();
+      ctx.arc(pts[i].x, pts[i].y, i === 3 ? 4.5 : 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const end = pts[pts.length - 1];
+    if (end) {
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = w.color || "#ffd27c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(end.x - 14, end.y);
+      ctx.lineTo(end.x - 6, end.y);
+      ctx.moveTo(end.x + 6, end.y);
+      ctx.lineTo(end.x + 14, end.y);
+      ctx.moveTo(end.x, end.y - 14);
+      ctx.lineTo(end.x, end.y - 6);
+      ctx.moveTo(end.x, end.y + 6);
+      ctx.lineTo(end.x, end.y + 14);
+      ctx.stroke();
+    }
+    // 力度条
+    const bw = 54;
+    const bx = u.x - bw / 2;
+    const by = u.y - 116;
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = "rgba(8,10,14,.65)";
+    ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+    ctx.fillStyle = this.aim.power > 0.82 ? "#ff8a5a" : "#ffd27c";
+    ctx.fillRect(bx, by, bw * this.aim.power, 5);
+
+    // 虚拟摇杆：显示在按下点，拖动方向就是射击方向
+    const j = this.aim.startWorld;
+    const c = this.aim.currentWorld;
+    if (j && c) {
+      const dx = c.x - j.x;
+      const dy = c.y - j.y;
+      const len = Math.hypot(dx, dy);
+      const ring = 160;
+      const dirX = len > 0.001 ? dx / len : 1;
+      const dirY = len > 0.001 ? dy / len : 0;
+      const knobR = Math.max(30, ring * this.aim.power);
+      const kx = j.x + dirX * knobR;
+      const ky = j.y + dirY * knobR;
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = "rgba(8, 10, 14, 0.55)";
+      ctx.beginPath();
+      ctx.arc(j.x, j.y, ring + 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = "rgba(255, 215, 140, 0.45)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(j.x, j.y, ring, 0, Math.PI * 2);
+      ctx.stroke();
+      // 力度弧
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = this.aim.power > 0.82 ? "#ff8a5a" : "#ffd27c";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(j.x, j.y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.aim.power);
+      ctx.stroke();
+      // 十二方向刻度
+      ctx.globalAlpha = 0.34;
+      ctx.strokeStyle = "#ffe0ad";
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const inner = i % 3 === 0 ? ring - 10 : ring - 6;
+        ctx.beginPath();
+        ctx.moveTo(j.x + Math.cos(a) * inner, j.y + Math.sin(a) * inner);
+        ctx.lineTo(j.x + Math.cos(a) * ring, j.y + Math.sin(a) * ring);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = w.color || "#ffd27c";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(j.x, j.y);
+      ctx.lineTo(kx, ky);
+      ctx.stroke();
+      if (len > ring) {
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = "#ffe0ad";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.96;
+      const knob = ctx.createRadialGradient(kx - 5, ky - 5, 2, kx, ky, 23);
+      knob.addColorStop(0, "#fff3cf");
+      knob.addColorStop(1, "#e9a53c");
+      ctx.fillStyle = knob;
+      ctx.beginPath();
+      ctx.arc(kx, ky, 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(80, 50, 20, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = "#ffe0ad";
+      ctx.font = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = "center";
+      const deg = ((this.aim.angle * 180) / Math.PI).toFixed(0);
+      this._txt(ctx, `${deg}° · 力度 ${Math.round(this.aim.power * 100)}%`, j.x, Math.min(j.y + ring + 20, H - 12));
+      ctx.restore();
+    }
     ctx.restore();
   }
 
-  _drawAimPreview(ctx) {
-    const u = this._activeUnit();
-    if (!u) return;
-    const weapon = WEAPONS[this.selectedWeapon] || {};
-    const speed = (weapon.speed || 620) * (0.5 + 0.5 * this.aim.power);
-    let x = u.x + Math.cos(this.aim.angle) * 26;
-    let y = u.y - 44 + Math.sin(this.aim.angle) * 26;
-    let vx = Math.cos(this.aim.angle) * speed;
-    let vy = Math.sin(this.aim.angle) * speed;
-    const g = weapon.gravity || 0;
+  /** 与单机 _previewPath 一致：含风、重力、地形与敌人碰撞 */
+  _previewPath(sx, sy, angle, power, weapon, team) {
+    const speed = weapon.speed * (0.5 + 0.5 * power);
+    let vx = Math.cos(angle) * speed;
+    let vy = Math.sin(angle) * speed;
+    let x = sx;
+    let y = sy;
+    const pts = [];
+    const dt = 1 / 45;
+    const maxT = weapon.id === "spike" ? 1.3 : 3;
     const wind = this.state?.wind || 0;
-    ctx.save();
-    ctx.strokeStyle = "rgba(255, 226, 170, 0.55)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 9]);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    const h = 1 / 45;
-    for (let i = 0; i < 40; i++) {
-      vx += wind * 27 * h;
-      vy += g * h;
-      x += vx * h;
-      y += vy * h;
-      if (y > H || x < 0 || x > W) break;
-      ctx.lineTo(x, y);
+    const list = [...this.units.values()];
+    for (let t = 0; t < maxT; t += dt) {
+      vx += wind * 27 * dt;
+      vy += weapon.gravity * dt;
+      x += vx * dt;
+      y += vy * dt;
+      pts.push({ x, y });
+      if (x < -40 || x > W + 40 || y > H + 40) break;
+      if (this.terrain && this.terrain.circleHit(x, y, 3)) break;
+      const hit = list.some((u) => {
+        if (!u.alive || u.team === team) return false;
+        const dx = x - u.x;
+        const dy = y - (u.y - 28);
+        return dx * dx + dy * dy < 22 * 22;
+      });
+      if (hit) break;
     }
-    ctx.stroke();
+    return pts;
+  }
+
+  // ------------------------------------------------------------ 修仙神通视觉（服务端只下行判定，视觉本地复刻）
+  _spawnSwordRainFx(ev) {
+    const srcX = ev.srcX;
+    const srcY = ev.srcY;
+    const count = 15;
+    const G = 1400;
+    for (let i = 0; i < count; i++) {
+      const tx = ev.x + (Math.random() - 0.5) * 240;
+      const ty = ev.y + (Math.random() - 0.5) * 100;
+      const flightTime = 1.2 + (i / count) * 0.8 + Math.random() * 0.2;
+      this.swordRain.push({
+        x: srcX, y: srcY,
+        vx: (tx - srcX) / flightTime,
+        vy: (ty - srcY - 0.5 * G * flightTime * flightTime) / flightTime,
+        delay: i * 0.08 + Math.random() * 0.05,
+        age: 0, stuck: false, stuckT: 0, angle: 0,
+      });
+    }
+    this.rings.push({ x: srcX, y: srcY, r: 100, life: 0.35, max: 0.35, color: "#ffd25e" });
+  }
+
+  _updateSwordRainFx(dt) {
+    for (let i = this.swordRain.length - 1; i >= 0; i--) {
+      const s = this.swordRain[i];
+      if (s.stuck) {
+        s.stuckT += dt;
+        if (s.stuckT > 1.6) this.swordRain.splice(i, 1);
+        continue;
+      }
+      if (s.delay > 0) { s.delay -= dt; continue; }
+      s.age += dt;
+      s.vy += 1400 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.angle = Math.atan2(s.vy, s.vx);
+      if (this.terrain && this.terrain.circleHit(s.x, s.y, 4)) {
+        s.stuck = true;
+        s.stuckT = 0;
+        this._spawnHit(s.x, s.y);
+      }
+      if (s.age > 5 || s.y > H + 60) this.swordRain.splice(i, 1);
+    }
+  }
+
+  _drawSwordRainFx(ctx) {
+    if (!this.swordRain.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const s of this.swordRain) {
+      if (s.delay > 0) continue;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle || Math.PI / 2);
+      ctx.fillStyle = "#ffd25e";
+      ctx.shadowColor = "#ffd25e";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-2, -2.5);
+      ctx.lineTo(-8, 0);
+      ctx.lineTo(-2, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#d8a03a";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-2, -3.5);
+      ctx.lineTo(-2, 3.5);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
+  }
+
+  _spawnSkyBoltFx(ev) {
+    const R = Math.max(120, ev.radius || 160);
+    const makeSegs = (tx, ty, jitter) => {
+      const segs = [];
+      const top = -30;
+      const n = Math.max(4, Math.floor((ty - top) / 46));
+      for (let i = 0; i <= n; i++) {
+        const yy = top + ((ty - top) * i) / n;
+        const xx = i === 0 || i === n ? tx : tx + (Math.random() - 0.5) * 2 * jitter;
+        segs.push({ x: xx, y: yy });
+      }
+      return segs;
+    };
+    const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
+    this.skyBolts.push({
+      tx: ev.x, ty: groundAt(ev.x), delay: 0, t: 0, struck: false, main: true,
+      segs: makeSegs(ev.x, groundAt(ev.x), 26), radius: Math.max(90, R * 0.62),
+    });
+    for (let i = 0; i < 14; i++) {
+      const tx = clamp(ev.x + (Math.random() * 2 - 1) * R * (0.25 + Math.random() * 0.75), 20, W - 20);
+      const ty = groundAt(tx);
+      this.skyBolts.push({
+        tx, ty, delay: 0.06 + i * 0.05 + Math.random() * 0.05, t: 0,
+        struck: false, main: false, segs: makeSegs(tx, ty, 14),
+        radius: Math.max(56, R * 0.34),
+      });
+    }
+    this.shake = Math.max(this.shake, 8);
+  }
+
+  _updateSkyBoltFx(dt) {
+    for (let i = this.skyBolts.length - 1; i >= 0; i--) {
+      const b = this.skyBolts[i];
+      b.t += dt;
+      if (!b.struck && b.t >= b.delay) {
+        b.struck = true;
+        this._spawnExplosion(b.tx, b.ty, 24, "#fff8c8");
+        this.shake = Math.max(this.shake, b.main ? 10 : 4);
+      }
+      if (b.t > b.delay + 0.45) this.skyBolts.splice(i, 1);
+    }
+  }
+
+  _drawSkyBoltFx(ctx) {
+    if (!this.skyBolts.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const b of this.skyBolts) {
+      if (!b.struck) continue;
+      const k = clamp(1 - (b.t - b.delay) / 0.35, 0, 1);
+      const layers = [
+        [b.main ? 12 : 7, `rgba(255,236,140,${0.5 * k})`],
+        [b.main ? 8 : 4.5, `rgba(255,246,200,${0.65 * k})`],
+        [b.main ? 4.5 : 2.6, `rgba(255,255,255,${0.95 * k})`],
+      ];
+      for (const [lw, col] of layers) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        b.segs.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+      }
+      const g = ctx.createRadialGradient(b.tx, b.ty, 0, b.tx, b.ty, b.radius);
+      g.addColorStop(0, `rgba(255,255,230,${0.5 * k})`);
+      g.addColorStop(1, "rgba(255,248,200,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(b.tx, b.ty, b.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  _spawnFormationFx(ev) {
+    const R = Math.max(90, (ev.radius || 80) * 0.9);
+    const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
+    this.swordFormation.push({
+      tx: ev.x, x: ev.x, y: -180, vy: 2100, big: true, scale: 2.8,
+      gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
+    });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tx = clamp(ev.x + Math.cos(a) * R * (0.5 + Math.random() * 0.5), 24, W - 24);
+      this.swordFormation.push({
+        tx, x: tx, y: -140 - Math.random() * 160, vy: 1500 + Math.random() * 400,
+        big: false, scale: 0.85 + Math.random() * 0.3,
+        gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
+      });
+    }
+    this.shake = Math.max(this.shake, 8);
+  }
+
+  _updateFormationFx(dt) {
+    for (let i = this.swordFormation.length - 1; i >= 0; i--) {
+      const s = this.swordFormation[i];
+      if (s.stuck) {
+        s.stuckT += dt;
+        if (s.stuckT > s.fade) this.swordFormation.splice(i, 1);
+        continue;
+      }
+      s.y += s.vy * dt;
+      s.trail.push({ x: s.x, y: s.y });
+      if (s.trail.length > 10) s.trail.shift();
+      const floor = s.big ? s.gy - 10 : s.gy - 4;
+      if (s.y >= floor) {
+        s.y = floor;
+        s.stuck = true;
+        s.stuckT = 0;
+        this._spawnExplosion(s.x, s.gy, s.big ? 34 : 16, "#ff6a9a");
+      }
+    }
+  }
+
+  _drawFormationFx(ctx) {
+    if (!this.swordFormation.length) return;
+    for (const s of this.swordFormation) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      let alpha = 1;
+      if (s.stuck) alpha = clamp(1 - s.stuckT / s.fade, 0, 1);
+      ctx.globalAlpha = alpha;
+      if (s.big) {
+        ctx.shadowColor = "#ff6a9a";
+        ctx.shadowBlur = 26;
+      }
+      // 剑尖朝下
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = "#ffd8e8";
+      ctx.strokeStyle = "#ff6a9a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -46 * s.scale);
+      ctx.lineTo(7 * s.scale, 12 * s.scale);
+      ctx.lineTo(0, 34 * s.scale);
+      ctx.lineTo(-7 * s.scale, 12 * s.scale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#d86a9a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-12 * s.scale, 12 * s.scale);
+      ctx.lineTo(12 * s.scale, 12 * s.scale);
+      ctx.stroke();
+      ctx.restore();
+      if (!s.stuck && s.trail.length > 1) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = s.big ? "rgba(255,106,154,.5)" : "rgba(255,150,180,.35)";
+        ctx.lineWidth = s.big ? 5 : 2.5;
+        ctx.beginPath();
+        s.trail.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  _updateFireFx(dt) {
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.fires.splice(i, 1);
+        continue;
+      }
+      f.acc += dt;
+      if (f.acc < 0.06) continue;
+      f.acc = 0;
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.random() * f.r * 0.85;
+      this.particles.push({
+        x: f.x + Math.cos(a) * rr,
+        y: f.y + Math.sin(a) * rr * 0.22 - 2,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -35 - Math.random() * 70,
+        life: 0.3 + Math.random() * 0.48, max: 0.78,
+        size: 4 + Math.random() * 6,
+        color: Math.random() < 0.5 ? "#ffb347" : "#ff6a2a",
+      });
+      if (Math.random() < 0.28) {
+        this.particles.push({
+          x: f.x + (Math.random() - 0.5) * f.r * 1.2,
+          y: f.y - Math.random() * 18,
+          vx: (Math.random() - 0.5) * 36,
+          vy: -30 - Math.random() * 60,
+          life: 0.5 + Math.random() * 0.6, max: 1.1,
+          size: 8 + Math.random() * 8,
+          color: "rgba(70,62,55,.38)",
+        });
+      }
+    }
+  }
+
+  _drawFireFx(ctx) {
+    if (!this.fires.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const f of this.fires) {
+      const k = clamp(f.life / f.max, 0, 1);
+      const pulse = 0.85 + Math.sin(this.time * 9 + f.x) * 0.15;
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * pulse);
+      g.addColorStop(0, `rgba(255,150,60,${0.35 * k})`);
+      g.addColorStop(1, "rgba(255,90,30,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(f.x, f.y - 4, f.r * 0.8, f.r * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const fx = f.x + Math.sin(this.time * 7 + i * 2.1) * f.r * 0.3;
+        ctx.fillStyle = `rgba(255,${150 + i * 30},60,${0.32 * k})`;
+        ctx.beginPath();
+        ctx.ellipse(fx, f.y - 10 - i * 6, 8 - i * 1.5, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  _spawnPoisonFx(ev) {    const R = Math.max(60, ev.radius || 80);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.random() * R * 0.9;
+      this.particles.push({
+        x: ev.x + Math.cos(a) * rr,
+        y: ev.y + Math.sin(a) * rr * 0.45,
+        vx: (Math.random() - 0.5) * 36,
+        vy: -6 - Math.random() * 20,
+        life: 1.2 + Math.random() * 1.2, max: 2.4,
+        size: 16 + Math.random() * 18,
+        color: "#8aff6a",
+      });
+    }
+    this.rings.push({ x: ev.x, y: ev.y, r: R, life: 0.5, max: 0.5, color: "#8aff6a" });
   }
 
   _spawnExplosion(x, y, radius, color = "#ffb15c") {
