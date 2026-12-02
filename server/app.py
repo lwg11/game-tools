@@ -74,6 +74,9 @@ HOST = os.environ.get("GT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("GT_PORT", "8930"))
 # PvP 内部接口密钥：仅 Node PvP 服务持有；未配置时内部接口直接关闭
 INTERNAL_KEY = os.environ.get("GT_INTERNAL_KEY", "")
+# 本地开发：页面跑在 8930、PvP 服务跑在 8931，需要放开跨端口 WebSocket；
+# 线上由 nginx 同源反代 /games/pvp-ws，保持 connect-src 'self' 即可
+DEV_MODE = os.environ.get("GT_DEV", "") not in ("", "0", "false", "False")
 
 # ---------------------------------------------------------------- PvP 规则常量
 PVP_INITIAL_RATING = 1000
@@ -592,10 +595,14 @@ class Handler(BaseHTTPRequestHandler):
             headers["Vary"] = "Accept-Encoding"
             headers["Cache-Control"] = "public, max-age=31536000"
         if target.endswith(".html"):
+            connect = "connect-src 'self'"
+            if DEV_MODE:
+                connect += " ws://127.0.0.1:8931 ws://localhost:8931"
             headers["Content-Security-Policy"] = (
                 "default-src 'self'; img-src 'self' data:; "
                 "style-src 'self' 'unsafe-inline'; script-src 'self'; "
-                "connect-src 'self'; font-src 'self'; media-src 'self' blob:"
+                + connect
+                + "; font-src 'self'; media-src 'self' blob:"
             )
         if data is None:
             with open(target, "rb") as fh:
