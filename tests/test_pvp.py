@@ -149,6 +149,34 @@ class PvpTest(unittest.TestCase):
         status, obj, _ = self.request("GET", "/games/api/pvp/friends", cookie=a["cookie"])
         self.assertEqual(obj["friends"], [])
 
+    def test_search_fuzzy_name_and_id(self):
+        a = self.new_user("S")
+        b = self.new_user("Zz")
+        # 昵称中间片段也能命中（不再只支持前缀）
+        mid = b["name"][2:6]
+        status, obj, _ = self.request(
+            "GET", "/games/api/pvp/search?q=" + mid, cookie=a["cookie"])
+        self.assertEqual(status, 200, obj)
+        self.assertIn(b["id"], [e["id"] for e in obj["entries"]])
+        # "#ID" 写法也能命中
+        status, obj, _ = self.request(
+            "GET", "/games/api/pvp/search?q=%23" + str(b["id"]), cookie=a["cookie"])
+        self.assertEqual(status, 200, obj)
+        self.assertIn(b["id"], [e["id"] for e in obj["entries"]])
+        # 纯数字昵称不会被 ID 查询吞掉
+        numeric = "9527" + str(int(uuid.uuid4().hex[:4], 16))
+        phone = "137%08d" % (int(uuid.uuid4().hex[:8], 16) % 10 ** 8)
+        status, obj, set_cookie = self.request(
+            "POST", "/games/api/register",
+            {"username": numeric, "password": "pass123456", "phone": phone},
+        )
+        self.assertEqual(status, 200, obj)
+        numeric_id = obj["user"]["id"]
+        status, obj, _ = self.request(
+            "GET", "/games/api/pvp/search?q=" + numeric, cookie=a["cookie"])
+        self.assertEqual(status, 200, obj)
+        self.assertIn(numeric_id, [e["id"] for e in obj["entries"]])
+
     def test_mutual_request_auto_accepts(self):
         a = self.new_user("A")
         b = self.new_user("B")

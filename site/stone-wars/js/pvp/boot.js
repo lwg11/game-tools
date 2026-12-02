@@ -553,7 +553,7 @@ function bindFriendsEvents() {
         return `
         <div class="pvp-row">
           <span class="avatar">${esc((u.name || "玩").slice(0, 1))}</span>
-          <div class="pvp-row-meta"><b>${esc(u.name)}</b><span>${u.rating || 1000} 分 · ${u.rank || pvpRank(u.rating).name}</span></div>
+          <div class="pvp-row-meta"><b>${esc(u.name)}</b><span>${u.rating || 1000} 分 · ${u.rank || pvpRank(u.rating).name} · ID ${u.id}</span></div>
           <div class="pvp-row-actions">
             ${label ? `<button class="btn" type="button" disabled>${label}</button>`
               : `<button class="btn primary" data-add="${u.id}" type="button">添加</button>`}

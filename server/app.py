@@ -1431,19 +1431,26 @@ class Handler(BaseHTTPRequestHandler):
     def _api_pvp_search(self):
         user = self._pvp_require_user()
         q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0].strip()
+        # 兼容 "#123" 这种带井号的 ID 写法
+        q = q.lstrip("#").strip()
         if not q:
             return self._json(200, {"entries": []})
         conn = db_connect()
         try:
+            rows = []
             if q.isdigit():
                 rows = conn.execute(
                     "SELECT id, username FROM users WHERE id=? LIMIT 5", (int(q),)
                 ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT id, username FROM users WHERE username LIKE ? LIMIT 10",
-                    (q + "%",),
-                ).fetchall()
+            # 昵称模糊匹配：完整昵称里的任意一段都能搜到，数字昵称也不会被 ID 查询吞掉
+            like = "%" + q + "%"
+            for row in conn.execute(
+                "SELECT id, username FROM users WHERE username LIKE ? LIMIT 10",
+                (like,),
+            ).fetchall():
+                if all(row["id"] != r["id"] for r in rows):
+                    rows.append(row)
+            rows = rows[:10]
             entries = []
             for row in rows:
                 if row["id"] == user["id"]:
