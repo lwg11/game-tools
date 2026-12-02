@@ -211,7 +211,9 @@ async function handleMessage(ws, msg) {
     case "queue:leave":
       return rooms.leaveQueue(ws);
     case "room:create":
-      return rooms.createRoom(ws, msg.mode);
+      return rooms.createRoom(ws, msg.mode, msg.settings);
+    case "room:settings":
+      return rooms.updateSettings(ws, msg.settings);
     case "room:join":
       return rooms.joinRoom(ws, msg.code);
     case "room:leave":

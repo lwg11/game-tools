@@ -13,6 +13,7 @@ import { randomInt } from "node:crypto";
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
 import {
   PVP_ERAS, PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN,
+  normalizeRoomSettings, pvpMapsForEra, pvpWeaponPool,
 } from "../site/stone-wars/js/core/pvp-config.js";
 import { SNAPSHOT_EVERY, TICK_MS } from "./config.js";
 
@@ -69,11 +70,15 @@ export class RoomManager {
     this._send(ws, { t: "queue", state: "cancelled", since: 0 });
   }
 
-  createRoom(ws, mode) {
+  createRoom(ws, mode, rawSettings) {
     if (!MODES.has(mode)) return this._err(ws, "未知对战模式");
     if (this.userRoom.has(ws.user.id)) this.leaveRoom(ws);
     this.leaveQueue(ws);
+    const normalized = normalizeRoomSettings(rawSettings || {}, "stone");
+    if (!normalized.ok) return this._err(ws, normalized.error);
     const room = this._newRoom(mode, false);
+    room.era = normalized.settings.era;
+    room.settings = normalized.settings;
     room.hostId = ws.user.id;
     const player = this._makePlayer(ws, 0);
     room.players.push(player);
@@ -127,6 +132,20 @@ export class RoomManager {
     if (room.hostId === player.userId) room.hostId = room.players[0].userId;
     this._broadcastRoom(room);
     this._send(ws, { t: "room:closed", reason: "已离开房间" });
+  }
+
+  /** 房主在等待阶段调整房间设置（时代 / 地图 / 武器 / 族人数） */
+  updateSettings(ws, rawSettings) {
+    const room = this.userRoom.get(ws.user.id);
+    if (!room) return this._err(ws, "你不在房间中");
+    if (room.status !== "waiting") return this._err(ws, "对局开始后不能修改设置");
+    if (room.hostId !== ws.user.id) return this._err(ws, "只有房主可以修改房间设置");
+    const normalized = normalizeRoomSettings(rawSettings || {}, room.settings?.era || room.era || "stone");
+    if (!normalized.ok) return this._err(ws, normalized.error);
+    room.settings = normalized.settings;
+    room.era = normalized.settings.era;
+    room.lastAt = Date.now();
+    this._broadcastRoom(room);
   }
 
   setReady(ws, ready) {
@@ -304,6 +323,13 @@ export class RoomManager {
     const room = this._newRoom(mode, true);
     // 一方随机则跟随另一方指定的时代；双方都随机则随机
     room.era = a.era === "random" ? b.era : a.era;
+    // 匹配默认：该时代全部武器、3 名族人、地图随机
+    room.settings = {
+      era: room.era,
+      mapKey: "",
+      weapons: room.era === "random" ? [] : pvpWeaponPool(room.era),
+      unitCount: 3,
+    };
     room.hostId = a.userId;
     for (const [entry, team] of [[a, 0], [b, 1]]) {
       const player = this._makePlayer(entry.ws, team);
@@ -337,6 +363,7 @@ export class RoomManager {
       mode,
       rated,
       era: "random",
+      settings: null,
       status: "waiting",
       hostId: null,
       players: [],
@@ -399,15 +426,29 @@ export class RoomManager {
       room.status = "waiting";
       return;
     }
-    const pool = room.era && room.era !== "random"
-      ? PVP_MAPS.filter((m) => m.era === room.era)
-      : PVP_MAPS;
-    room.map = (pool.length ? pool : PVP_MAPS)[randomInt((pool.length ? pool : PVP_MAPS).length)];
+    const settings = room.settings || {};
+    const era = settings.era && settings.era !== "random" ? settings.era : room.era;
+    const pool = era && era !== "random" ? pvpMapsForEra(era) : PVP_MAPS;
+    const maps = pool.length ? pool : PVP_MAPS;
+    room.map = (settings.mapKey && maps.find((m) => m.key === settings.mapKey))
+      || maps[randomInt(maps.length)];
+    // 地图决定实际时代；武器白名单必须仍在时代武器池内
+    const allowed = pvpWeaponPool(room.map.era);
+    const weapons = (settings.weapons || []).filter((id) => allowed.includes(id));
+    const finalSettings = {
+      era: room.map.era,
+      mapKey: room.map.key,
+      weapons: weapons.length ? allowed.filter((id) => weapons.includes(id)) : [...allowed],
+      unitCount: Math.max(1, Math.min(5, Math.round(Number(settings.unitCount) || 3))),
+    };
+    room.era = finalSettings.era;
+    room.settings = finalSettings;
     room.core = new BattleCore({
       mode: room.mode,
       map: room.map,
       seed: randomInt(1, 2147483647),
       names: room.players.map((p) => p.name),
+      settings: finalSettings,
     });
     room.status = "playing";
     room.startedAt = Date.now();
@@ -424,6 +465,7 @@ export class RoomManager {
         map: room.map,
         players: this._players(room),
         you: p.team,
+        settings: room.settings,
         matchId: `${room.code}-${room.startedAt}`,
         startedAt: room.startedAt,
       });
@@ -552,7 +594,8 @@ export class RoomManager {
   _state(room) {
     return {
       code: room.code, mode: room.mode, rated: room.rated, status: room.status,
-      era: room.era, hostId: room.hostId, players: this._players(room),
+      era: room.era, hostId: room.hostId, settings: room.settings,
+      players: this._players(room),
     };
   }
 

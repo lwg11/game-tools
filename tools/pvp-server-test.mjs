@@ -91,7 +91,9 @@ async function httpJson(url, options) {
 }
 
 let py, nodeProc;
+let stage = "初始化";
 try {
+  stage = "启动 Python 服务";
   const pyPort = await freePort();
   const pvpPort = await freePort();
   py = spawn("python", [path.join(ROOT, "server", "app.py")], {
@@ -129,6 +131,7 @@ try {
   const b = await register("乙");
   check("账号注册成功", Boolean(a.cookie && b.cookie));
 
+  stage = "启动 Node PvP 服务";
   nodeProc = spawn(process.execPath, [path.join(ROOT, "pvp", "server.js")], {
     cwd: path.join(ROOT, "pvp"),
     env: {
@@ -145,6 +148,7 @@ try {
   check("Node PvP 服务启动", true);
 
   const url = `ws://127.0.0.1:${pvpPort}/games/pvp-ws`;
+  stage = "WebSocket 鉴权与心跳";
   const wsA = await connect(url, a.cookie);
   const msgsA = collect(wsA);
   const helloA = await take(msgsA, (m) => m.t === "hello");
@@ -169,6 +173,7 @@ try {
   await take(msgsB, (m) => m.t === "hello");
 
   // 好友：A 申请，B 同意
+  stage = "好友申请与在线状态";
   const reqRes = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/friends/request`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Cookie: a.cookie },
@@ -192,6 +197,7 @@ try {
   check("好友在线状态为 true", friendList.friends.find((f) => f.id === b.user.id)?.online === true);
 
   // 匹配：双方进入同模式队列，积分相同应立即匹配
+  stage = "匹配与开局";
   wsA.send(JSON.stringify({ t: "queue:join", mode: "turn", era: "cultivation" }));
   wsB.send(JSON.stringify({ t: "queue:join", mode: "turn", era: "random" }));
   const foundA = await take(msgsA, (m) => m.t === "match:found", 8000);
@@ -207,6 +213,7 @@ try {
   check("对战地图匹配所选时代", startA.map?.era === "cultivation", startA.map?.era);
 
   // 回合制权限：B 非当前回合开火应被拒绝
+  stage = "回合权限与结算";
   wsB.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0, power: 0.8 }));
   const denied = await take(msgsB, (m) => m.t === "error", 5000).catch(() => null);
   check("非行动方开火被拒绝", Boolean(denied && /轮到你/.test(denied.message)), JSON.stringify(denied));
@@ -235,6 +242,7 @@ try {
   check("战绩已落库", recordRes.data.records?.[0]?.result === "win");
 
   // 同账号第二个连接踢掉旧连接
+  stage = "同账号互踢";
   const wsA2 = await connect(url, a.cookie);
   const msgsA2 = collect(wsA2);
   const helloA2 = await take(msgsA2, (m) => m.t === "hello");
@@ -245,6 +253,8 @@ try {
   wsA2.close();
   wsA.close();
   wsB.close();
+} catch (err) {
+  failures.push(`流程异常（${stage}）：${err.message}`);
 } finally {
   if (nodeProc) nodeProc.kill();
   if (py) py.kill();

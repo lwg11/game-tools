@@ -172,6 +172,26 @@
         <button class="pvp-x" id="pvpRoomClose" type="button" aria-label="离开房间">×</button>
       </div>
       <div class="pvp-room-players" id="pvpRoomPlayers"></div>
+      <div class="pvp-room-settings" id="pvpRoomSettings">
+        <div class="pvp-set-row">
+          <label>时代<select class="input" id="pvpSetEra"></select></label>
+          <label>场景<select class="input" id="pvpSetMap"></select></label>
+        </div>
+        <div class="pvp-set-row">
+          <span class="pvp-set-label">族人数量</span>
+          <div class="pvp-stepper">
+            <button class="btn small ghost" data-unit="-1" type="button">−</button>
+            <b id="pvpSetUnits">3</b>
+            <button class="btn small ghost" data-unit="1" type="button">＋</button>
+          </div>
+          <span class="pvp-set-limit">上限 5 名</span>
+        </div>
+        <div class="pvp-set-row pvp-set-weapons">
+          <span class="pvp-set-label">可用武器</span>
+          <div class="pvp-set-weapon-list" id="pvpSetWeapons"></div>
+        </div>
+        <p class="pvp-set-hint" id="pvpSetHint">房主可调整时代、场景、武器与族人数。</p>
+      </div>
       <div class="pvp-room-hint" id="pvpRoomHint">把房间码发给好友，双方准备后开始。</div>
       <div class="pvp-room-btns">
         <button class="btn primary" id="pvpReadyBtn" type="button">准备</button>
@@ -254,6 +274,6 @@
 
   <div class="pvp-toast" id="pvpToast" hidden></div>
 
-  <script type="module" src="./js/pvp/boot.js?v=4"></script>
+  <script type="module" src="./js/pvp/boot.js?v=5"></script>
 </body>
 </html>

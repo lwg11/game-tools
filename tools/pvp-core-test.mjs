@@ -6,7 +6,9 @@
  *       回合切换/超时判负、全灭结算、实时模式冷却与切换。
  */
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
-import { PVP_MAPS, PVP_TURN_SECONDS, pvpWeaponPool } from "../site/stone-wars/js/core/pvp-config.js";
+import {
+  PVP_MAPS, PVP_TURN_SECONDS, PVP_WEAPON_POOL, pvpWeaponPool, normalizeRoomSettings,
+} from "../site/stone-wars/js/core/pvp-config.js";
 
 let passed = 0;
 const failures = [];
@@ -139,6 +141,134 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   core.units.find((u) => u.team === 1).hp = 10;
   core._checkActionLimit();
   check("行动上限按血量判定", core.result && core.result.winner === 0, JSON.stringify(core.result));
+}
+
+// 10. 房间设置：武器白名单 / 地图 / 族人数（1~5）
+{
+  const full = pvpWeaponPool("cultivation");
+  const core = new BattleCore({
+    mode: "turn", map: PVP_MAPS.find((m) => m.key === "floatpeak"), seed: 9,
+    names: ["甲", "乙"], settings: { era: "cultivation", weapons: full, unitCount: 5 },
+  });
+  check("5v5 共 10 名族人", core.units.length === 10, String(core.units.length));
+  check("修仙满配 9 把武器", core.weaponPool.length === 9, String(core.weaponPool.length));
+  check("武器库与时代一致", core.weaponPool.join(",") === full.join(","));
+  const sub = new BattleCore({
+    mode: "turn", map: PVP_MAPS[0], seed: 10, names: ["甲", "乙"],
+    settings: { era: "stone", weapons: ["spear", "boulder"], unitCount: 1 },
+  });
+  check("白名单只保留 2 把武器", sub.weaponPool.join(",") === "spear,boulder", sub.weaponPool.join(","));
+  check("1v1 族人数量", sub.units.length === 2, String(sub.units.length));
+  check("快照 JSON 可序列化（无 Infinity）", (() => {
+    try { JSON.stringify(sub.snapshot()); return true; } catch { return false; }
+  })());
+}
+
+// 11. 每个时代的全部武器都能开火并完成结算
+{
+  let fired = 0;
+  let settled = 0;
+  for (const era of ["stone", "iron", "gun", "mech", "cultivation"]) {
+    const map = PVP_MAPS.find((m) => m.era === era);
+    const pool = PVP_WEAPON_POOL[era];
+    for (const id of pool) {
+      const core = new BattleCore({
+        mode: "turn", map, seed: 100, names: ["甲", "乙"],
+        settings: { era, weapons: pool, unitCount: 3 },
+      });
+      const r = core.fire(0, { weapon: id, angle: -0.55, power: 0.7 });
+      if (r.ok) fired++;
+      for (let i = 0; i < 300 && !core.result; i++) core.tick(1 / 30);
+      if (core.phase === "aim" || core.result) settled++;
+    }
+  }
+  const total = Object.values(PVP_WEAPON_POOL).reduce((n, list) => n + list.length, 0);
+  check("全武器均可开火", fired === total, `${fired}/${total}`);
+  check("全武器均能完成结算", settled === total, `${settled}/${total}`);
+}
+
+// 12. 修仙：高跳 + 低重力 + 悬浮
+{
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const core = new BattleCore({
+    mode: "turn", map, seed: 11, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["sword"], unitCount: 3 },
+  });
+  const u = core.activeUnit(0);
+  core.setInput(0, 1);
+  core.jump(0);
+  check("修仙跳跃更高", u.vy === -620, String(u.vy));
+  let maxFall = 0;
+  for (let i = 0; i < 60; i++) {
+    core.tick(1 / 30);
+    if (!u.onGround) maxFall = Math.max(maxFall, u.vy);
+  }
+  check("修仙低速下落（御剑悬浮）", maxFall <= 200.001, String(maxFall));
+  check("修仙悬浮动画偏移", u.hoverH > 0, String(u.hoverH));
+}
+
+// 13. 神通 / 状态：护盾、回春、瞬移、中毒、减速、标记、剑雨、天雷、诛仙、搬山
+{
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const core = new BattleCore({
+    mode: "turn", map, seed: 12, names: ["甲", "乙"],
+    settings: {
+      era: "cultivation",
+      weapons: ["sword", "shieldcharm", "heal", "teleport", "mend", "poisonmist", "soulchain", "flare", "stonewall"],
+      unitCount: 3,
+    },
+  });
+  const resetTurn = () => {
+    core.phase = "aim"; core.turnTeam = 0;
+    core.activeUnit(0).fired = false;
+  };
+  core.fire(0, { weapon: "shieldcharm", angle: 0, power: 0.5 });
+  check("护盾立即生效", core.units[0].shield === 80, String(core.units[0].shield));
+  resetTurn();
+  core.fire(0, { weapon: "heal", angle: 0, power: 0.5 });
+  check("回春持续恢复", core.units[0].regenT > 0);
+  resetTurn();
+  const x0 = core.activeUnit(0).x;
+  core.activeUnit(0).facing = 1;
+  core.fire(0, { weapon: "teleport", angle: 0, power: 0.5 });
+  check("瞬移向前 200px", core.activeUnit(0).x > x0 + 100);
+  resetTurn();
+  core.fire(0, { weapon: "mend", angle: 0, power: 0.5 });
+  check("补天术锚定时空", !!core.mend);
+  const enemy = core.units.find((u) => u.team === 1);
+  core._poisonBurst(enemy.x, enemy.y, 80, 20, 0);
+  check("毒雾施加中毒", enemy.poisonT > 0);
+  core._explodeArea(enemy.x, enemy.y, 60, 25, 0, { slow: { dur: 3, mul: 0.35, src: "soulchain" } });
+  check("锁魂链施加减速", enemy.slowT > 0);
+  const hp1 = enemy.hp;
+  enemy.markT = 8; enemy.markMul = 2;
+  core._damageUnit(enemy, 10, 0);
+  check("标记后伤害翻倍", Math.abs((hp1 - enemy.hp) - 20) < 0.01, String(hp1 - enemy.hp));
+  core._spawnSwordRain(enemy.x, enemy.y, 0, 22, 70, core.activeUnit(0));
+  check("万剑归宗生成 15 把飞剑", core.swordRain.length === 15, String(core.swordRain.length));
+  core._spawnSkyBolts(enemy.x, enemy.y, 0, 100, 160);
+  check("天雷灭世生成 15 道落雷", core.skyBolts.length === 15, String(core.skyBolts.length));
+  core._spawnSwordFormation(enemy.x, enemy.y, 0, 38, 80);
+  check("诛仙阵生成 9 把巨剑", core.swordFormation.length === 9, String(core.swordFormation.length));
+  const before = core.terrain.grid.slice();
+  core._explode({
+    dead: false, x: core.activeUnit(0).x + 80, y: core.activeUnit(0).y - 10,
+    weapon: { id: "stonewall", blast: 24, damage: 12 }, team: 0, type: "stonewall",
+    kind: "boulder", damageMul: 1, blastMul: 1, owner: core.activeUnit(0),
+  });
+  check("搬山术改变地形", before.some((v, i) => v !== core.terrain.grid[i]));
+}
+
+// 14. 房间设置归一化 / 非法输入拦截
+{
+  const ok1 = normalizeRoomSettings({ era: "stone", mapKey: "hills", weapons: ["spear", "boulder"], unitCount: 4 }, "stone");
+  check("合法设置通过", ok1.ok && ok1.settings.unitCount === 4 && ok1.settings.weapons.join(",") === "spear,boulder");
+  check("跨时代地图被拒绝", normalizeRoomSettings({ era: "stone", mapKey: "volcano" }, "stone").ok === false);
+  check("跨时代武器被拒绝", normalizeRoomSettings({ era: "stone", weapons: ["laser"] }, "stone").ok === false);
+  const clamp = normalizeRoomSettings({ era: "cultivation", unitCount: 99 }, "stone");
+  check("族人数上限 5", clamp.ok && clamp.settings.unitCount === 5);
+  const nine = normalizeRoomSettings({ era: "cultivation", weapons: pvpWeaponPool("cultivation") }, "stone");
+  check("9 把武器白名单合法", nine.ok && nine.settings.weapons.length === 9);
 }
 
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);

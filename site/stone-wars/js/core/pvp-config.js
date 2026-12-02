@@ -3,13 +3,15 @@
  * ------------------------------------------------------------
  * 这里只放「服务端也要用到」的常量：
  * - 竞技地图池（同种子生成同一张地图，双方地形完全一致）
- * - 竞技武器池（只选用弹道确定、无随机落点、无回溯的武器）
+ * - 竞技武器池（按时代解锁全部武器，与单机满配武器栏一致）
  * - 回合/实时模式的节奏参数
  */
-import { WEAPONS } from "../levels.js";
+import { ERA_WEAPONS, WEAPONS } from "../levels.js";
 
-export const PVP_VERSION = 1;
+export const PVP_VERSION = 2;
 export const PVP_UNIT_COUNT = 3;
+export const PVP_UNIT_MIN = 1;
+export const PVP_UNIT_MAX = 5;
 export const PVP_UNIT_HP = 100;
 export const PVP_MAX_MOVE = 150;
 export const PVP_MOVE_SPEED = 112;
@@ -21,6 +23,8 @@ export const PVP_WIND_MAX = 2;
 export const PVP_WIND_INTERVAL = 7;
 export const PVP_RECONNECT_TURN = 60;
 export const PVP_RECONNECT_REALTIME = 30;
+/** 每个房间武器栏上限（单机满配也是 9 格） */
+export const PVP_WEAPON_MAX = 9;
 
 /**
  * 可匹配的时代。
@@ -57,29 +61,97 @@ export const PVP_MAPS = [
   { key: "penglai", name: "蓬莱仙岛", id: 44, era: "cultivation", style: "penglai", theme: "penglai", seed: 72110 },
 ];
 
-/** 各时代 PvP 武器池：只含轨迹确定、服务端可稳定复现的武器 */
+/** 各时代可用的全部武器（与单机满配武器栏一致，修仙为渡劫期 9 格） */
 export const PVP_WEAPON_POOL = {
-  stone: ["spear", "boulder", "grenade", "boomerang"],
-  iron: ["crossbow", "cannon", "firebomb", "flare"],
-  gun: ["rifle", "mortar", "rocket", "molotov"],
-  mech: ["laser", "railgun", "gravity", "cannon"],
-  cultivation: ["sword", "fireball", "thunder", "storm"],
+  stone: [...ERA_WEAPONS.stone],
+  iron: [...ERA_WEAPONS.iron],
+  gun: [...ERA_WEAPONS.gun],
+  mech: [...ERA_WEAPONS.mech],
+  cultivation: [...ERA_WEAPONS.cultivation],
 };
 
-/** 每个单位每种武器的弹药数（按武器 id 统一配置） */
+/**
+ * 与单机 ammoFor（20 级）一致的弹药配置：
+ * 武器栏第一格无限，其余按类型递减。
+ */
+export function pvpAmmoFor(ids) {
+  const ammo = {};
+  (ids || []).forEach((id, i) => {
+    if (i === 0) ammo[id] = 9999;
+    else if (id === "meteor" || id === "railgun") ammo[id] = 3;
+    else if (["rocket", "mortar", "cannon", "gravity", "drone"].includes(id)) ammo[id] = 5;
+    else if (["cluster", "molotov", "watermelon"].includes(id)) ammo[id] = 6;
+    else ammo[id] = 8;
+  });
+  return ammo;
+}
+
+/** 兼容旧引用：按武器 id 的基准弹药（弹药栏第一格请用 pvpAmmoFor） */
 export const PVP_AMMO = {
-  spear: 8, boulder: 5, grenade: 4, boomerang: 4,
-  crossbow: 8, cannon: 5, firebomb: 4, flare: 4,
-  rifle: 12, mortar: 5, rocket: 4, molotov: 4,
-  laser: 10, railgun: 6, gravity: 4,
-  sword: 8, fireball: 5, thunder: 4, storm: 3,
+  spear: 8, boulder: 5, grenade: 4, banana: 4, spike: 5, boomerang: 4, meteor: 2,
+  watermelon: 3, durian: 4, poisonshroom: 4,
+  crossbow: 8, cannon: 5, firebomb: 4, flail: 4, flare: 6,
+  rifle: 12, mortar: 5, rocket: 4, molotov: 4, cluster: 4,
+  laser: 10, railgun: 4, drone: 4, gravity: 4,
+  sword: 8, fireball: 5, thunder: 4, shieldcharm: 3, soulchain: 4,
+  swordarray: 3, dragonpalm: 3, teleport: 3, poisonmist: 3,
+  heal: 3, storm: 3, skylightning: 2, formation: 2, mend: 1, stonewall: 2,
 };
 
-/** 双方出生点（像素 x，y 由地形地表决定） */
-export const PVP_SPAWNS = [[84, 140, 196], [1196, 1140, 1084]];
+/** 双方出生点（像素 x，最多 5 名族人；y 由地形地表决定） */
+export const PVP_SPAWNS = [
+  [84, 140, 196, 252, 308],
+  [1196, 1140, 1084, 1028, 972],
+];
 
 export function pvpWeaponPool(era) {
   return PVP_WEAPON_POOL[era] || PVP_WEAPON_POOL.stone;
+}
+
+/** 某时代全部地图（随机时代返回全部） */
+export function pvpMapsForEra(era) {
+  if (!era || era === "random") return [...PVP_MAPS];
+  return PVP_MAPS.filter((m) => m.era === era);
+}
+
+/**
+ * 校验并归一化房间设置。返回 {ok, settings?, error?}
+ * - era：必须是具体时代（好友房不随机）
+ * - mapKey：必须是该时代地图
+ * - weapons：必须是该时代武器子集，1~9 把
+ * - unitCount：1~5
+ */
+export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {
+  const era = String(input.era || fallbackEra);
+  const pool = PVP_WEAPON_POOL[era];
+  if (!pool) return { ok: false, error: "未知时代" };
+  const maps = pvpMapsForEra(era);
+  let mapKey = String(input.mapKey || "");
+  if (mapKey && !maps.some((m) => m.key === mapKey)) {
+    return { ok: false, error: "地图不属于该时代" };
+  }
+  if (!mapKey) mapKey = maps[0].key;
+  let weapons = Array.isArray(input.weapons) ? input.weapons.filter((id) => pool.includes(id)) : [];
+  weapons = [...new Set(weapons)];
+  if (input.weapons && Array.isArray(input.weapons) && weapons.length !== new Set(input.weapons).size) {
+    return { ok: false, error: "存在不属于该时代的武器" };
+  }
+  if (!weapons.length) weapons = [...pool];
+  if (weapons.length > PVP_WEAPON_MAX) return { ok: false, error: `武器最多选择 ${PVP_WEAPON_MAX} 把` };
+  // 保持该时代武器栏顺序，便于编号键位一致
+  weapons = pool.filter((id) => weapons.includes(id));
+  let unitCount = Number(input.unitCount);
+  if (!Number.isInteger(unitCount)) unitCount = PVP_UNIT_COUNT;
+  unitCount = Math.max(PVP_UNIT_MIN, Math.min(PVP_UNIT_MAX, unitCount));
+  return {
+    ok: true,
+    settings: {
+      era,
+      mapKey,
+      weapons,
+      unitCount,
+    },
+  };
 }
 
 export function pvpWeapon(id) {

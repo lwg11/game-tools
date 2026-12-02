@@ -7,7 +7,8 @@
  */
 import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
-import { pvpRank, PVP_ERAS, pvpEraName } from "../core/pvp-config.js";
+import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
+import { WEAPONS } from "../levels.js";
 import { PvpBattleView } from "./battle.js";
 
 const PVP_BASE = "/games/api/pvp";
@@ -431,6 +432,55 @@ function renderRoom(room) {
       ? "把房间码发给好友，或从下方邀请在线好友。"
       : "双方准备后立即开始。";
   renderInviteSelect(room);
+  renderRoomSettings(room);
+}
+
+/** 房间设置：房主可改，客人只读；改动即时同步给双方 */
+function renderRoomSettings(room) {
+  const host = $("pvpRoomSettings");
+  if (!host) return;
+  const isHost = room.hostId === S.me?.id;
+  const editable = isHost && room.status === "waiting";
+  const settings = room.settings || {};
+  const era = settings.era || room.era || "stone";
+  const eras = PVP_ERAS.filter((e) => e.id !== "random");
+  const eraSel = $("pvpSetEra");
+  eraSel.innerHTML = eras.map((e) => (
+    `<option value="${e.id}"${e.id === era ? " selected" : ""}>${esc(e.name)}</option>`
+  )).join("");
+  eraSel.disabled = !editable;
+
+  const maps = pvpMapsForEra(era);
+  const mapSel = $("pvpSetMap");
+  mapSel.innerHTML = maps.map((m) => (
+    `<option value="${esc(m.key)}"${m.key === settings.mapKey ? " selected" : ""}>${esc(m.name)}</option>`
+  )).join("");
+  mapSel.disabled = !editable;
+
+  const pool = pvpWeaponPool(era);
+  const chosen = new Set(settings.weapons?.length ? settings.weapons : pool);
+  $("pvpSetWeapons").innerHTML = pool.map((id) => (
+    `<label class="pvp-weapon-chip${chosen.has(id) ? " on" : ""}">
+      <input type="checkbox" data-weapon="${id}"${chosen.has(id) ? " checked" : ""}${editable ? "" : " disabled"}>
+      <span>${esc(WEAPONS[id]?.name || id)}</span>
+    </label>`
+  )).join("");
+  $("pvpSetUnits").textContent = settings.unitCount || 3;
+  host.querySelectorAll("[data-unit]").forEach((btn) => { btn.disabled = !editable; });
+  $("pvpSetHint").textContent = editable
+    ? "房主可调整时代、场景、武器与族人数（最多 5 名）。"
+    : "房主设置（只读）：开战后按此配置生成场景与武器栏。";
+}
+
+function collectRoomSettings() {
+  const room = S.room || {};
+  const weapons = [...$("pvpSetWeapons").querySelectorAll("[data-weapon]:checked")].map((el) => el.dataset.weapon);
+  return {
+    era: $("pvpSetEra").value || room.settings?.era || "stone",
+    mapKey: $("pvpSetMap").value || "",
+    weapons,
+    unitCount: Number($("pvpSetUnits").textContent) || 3,
+  };
 }
 
 function hideRoomModal() {
@@ -743,8 +793,42 @@ function bindUi() {
   document.querySelectorAll("[data-create-room]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (!wsReady) return toast("正在连接对战服务，请稍候");
-      wsSend({ t: "room:create", mode: btn.dataset.createRoom });
+      const era = S.era && S.era !== "random" ? S.era : "stone";
+      wsSend({
+        t: "room:create",
+        mode: btn.dataset.createRoom,
+        settings: { era, mapKey: "", weapons: [], unitCount: 3 },
+      });
     });
+  });
+  $("pvpRoomSettings").addEventListener("change", (e) => {
+    const room = S.room;
+    if (!room || room.hostId !== S.me?.id || room.status !== "waiting") return;
+    const settings = collectRoomSettings();
+    if (e.target.id === "pvpSetEra") {
+      settings.mapKey = "";
+      settings.weapons = [];
+    } else if (e.target.matches("[data-weapon]")) {
+      if (!settings.weapons.length) {
+        toast("至少保留一把武器");
+        renderRoomSettings(room);
+        return;
+      }
+    }
+    wsSend({ t: "room:settings", settings });
+  });
+  $("pvpRoomSettings").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-unit]");
+    if (!btn || btn.disabled) return;
+    const room = S.room;
+    if (!room || room.hostId !== S.me?.id || room.status !== "waiting") return;
+    const cur = Number($("pvpSetUnits").textContent) || 3;
+    const next = Math.max(PVP_UNIT_MIN, Math.min(PVP_UNIT_MAX, cur + Number(btn.dataset.unit)));
+    if (next === cur) return;
+    $("pvpSetUnits").textContent = next;
+    const settings = collectRoomSettings();
+    settings.unitCount = next;
+    wsSend({ t: "room:settings", settings });
   });
   $("pvpJoinForm").addEventListener("submit", (e) => {
     e.preventDefault();
