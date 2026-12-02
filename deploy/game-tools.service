@@ -12,6 +12,8 @@ Environment=GT_PORT=8930
 Environment=GT_ROOT=/opt/game-tools/site
 Environment=GT_DB=/opt/game-tools/data/game-tools.db
 Environment=PYTHONUNBUFFERED=1
+# 与 PvP 服务共享内部接口密钥（部署脚本首次部署时自动生成）
+EnvironmentFile=-/opt/game-tools/pvp.env
 ExecStart=/usr/bin/python3 /opt/game-tools/server/app.py
 Restart=always
 RestartSec=3

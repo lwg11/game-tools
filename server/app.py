@@ -32,7 +32,7 @@ import threading
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 import urllib.request
 import base64
 
@@ -72,6 +72,18 @@ ROOT_DIR = os.environ.get("GT_ROOT") or os.path.abspath(os.path.join(BASE_DIR, "
 DB_PATH = os.environ.get("GT_DB") or os.path.join(BASE_DIR, "data", "game-tools.db")
 HOST = os.environ.get("GT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("GT_PORT", "8930"))
+# PvP 内部接口密钥：仅 Node PvP 服务持有；未配置时内部接口直接关闭
+INTERNAL_KEY = os.environ.get("GT_INTERNAL_KEY", "")
+
+# ---------------------------------------------------------------- PvP 规则常量
+PVP_INITIAL_RATING = 1000
+PVP_RATING_FLOOR = 100
+PVP_PLACEMENT_MATCHES = 5
+PVP_FRIEND_LIMIT = 100
+PVP_REQUEST_LIMIT = 50
+PVP_REQUEST_TTL = 7 * 24 * 3600
+PVP_REMATCH_WINDOW = 24 * 3600
+PVP_ANTI_FARM_LIMIT = 3
 
 # 登录失败限流：ip -> [时间戳]
 _login_hits = {}
@@ -161,6 +173,81 @@ def init_db():
                 last_heartbeat INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
             )"""
+        )
+        # ---------------- PvP：档案 / 好友 / 拉黑 / 对局
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS pvp_profiles (
+                user_id INTEGER PRIMARY KEY,
+                rating INTEGER NOT NULL DEFAULT 1000,
+                peak_rating INTEGER NOT NULL DEFAULT 1000,
+                matches INTEGER NOT NULL DEFAULT 0,
+                wins INTEGER NOT NULL DEFAULT 0,
+                losses INTEGER NOT NULL DEFAULT 0,
+                draws INTEGER NOT NULL DEFAULT 0,
+                streak INTEGER NOT NULL DEFAULT 0,
+                best_streak INTEGER NOT NULL DEFAULT 0,
+                placement_left INTEGER NOT NULL DEFAULT 5,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS pvp_friends (
+                user_a INTEGER NOT NULL,
+                user_b INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (user_a, user_b)
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS pvp_friend_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_id INTEGER NOT NULL,
+                to_id INTEGER NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pvp_req_to ON pvp_friend_requests(to_id, status, expires_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pvp_req_from ON pvp_friend_requests(from_id, status)"
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS pvp_blocks (
+                user_id INTEGER NOT NULL,
+                blocked_id INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, blocked_id)
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS pvp_matches (
+                id TEXT PRIMARY KEY,
+                mode TEXT NOT NULL,
+                map TEXT NOT NULL,
+                player_a INTEGER NOT NULL,
+                player_b INTEGER NOT NULL,
+                winner INTEGER NOT NULL DEFAULT -1,
+                rated INTEGER NOT NULL DEFAULT 0,
+                rating_a_before INTEGER NOT NULL DEFAULT 0,
+                rating_b_before INTEGER NOT NULL DEFAULT 0,
+                rating_a_after INTEGER NOT NULL DEFAULT 0,
+                rating_b_after INTEGER NOT NULL DEFAULT 0,
+                reason TEXT NOT NULL DEFAULT '',
+                duration INTEGER NOT NULL DEFAULT 0,
+                stats_a TEXT NOT NULL DEFAULT '{}',
+                stats_b TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pvp_match_a ON pvp_matches(player_a, created_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pvp_match_b ON pvp_matches(player_b, created_at)"
         )
         conn.commit()
     finally:
@@ -260,6 +347,137 @@ def summarize_progress(game_id, data):
             "bestLap": data.get("bestLap", 0),
         }
     return {}
+
+
+# ---------------------------------------------------------------- PvP 数据帮助
+def pvp_rank_name(rating):
+    """积分 -> 段位（与前端 pvp-config.js 保持一致）。"""
+    r = int(rating or PVP_INITIAL_RATING)
+    if r < 900:
+        return "青铜"
+    if r < 1100:
+        return "白银"
+    if r < 1300:
+        return "黄金"
+    if r < 1500:
+        return "铂金"
+    if r < 1700:
+        return "钻石"
+    return "王者"
+
+
+def pvp_ensure_profile(conn, user_id):
+    """保证每个参与 PvP 的账号都有一条档案，返回该行。"""
+    now = int(time.time())
+    conn.execute(
+        "INSERT OR IGNORE INTO pvp_profiles(user_id, rating, peak_rating, placement_left, updated_at) "
+        "VALUES (?,?,?,?,?)",
+        (user_id, PVP_INITIAL_RATING, PVP_INITIAL_RATING, PVP_PLACEMENT_MATCHES, now),
+    )
+    return conn.execute("SELECT * FROM pvp_profiles WHERE user_id = ?", (user_id,)).fetchone()
+
+
+def pvp_profile_dict(row):
+    if not row:
+        return {
+            "rating": PVP_INITIAL_RATING,
+            "peak": PVP_INITIAL_RATING,
+            "matches": 0, "wins": 0, "losses": 0, "draws": 0,
+            "streak": 0, "bestStreak": 0, "placementLeft": PVP_PLACEMENT_MATCHES,
+            "rank": pvp_rank_name(PVP_INITIAL_RATING),
+            "winRate": 0.0,
+        }
+    matches = row["matches"] or 0
+    wins = row["wins"] or 0
+    return {
+        "rating": int(row["rating"]),
+        "peak": int(row["peak_rating"]),
+        "matches": matches,
+        "wins": wins,
+        "losses": row["losses"] or 0,
+        "draws": row["draws"] or 0,
+        "streak": row["streak"] or 0,
+        "bestStreak": row["best_streak"] or 0,
+        "placementLeft": row["placement_left"] or 0,
+        "rank": pvp_rank_name(row["rating"]),
+        "winRate": round(wins / matches * 100, 1) if matches else 0.0,
+    }
+
+
+def pvp_user_info(conn, user_id):
+    """用户基础资料 + PvP 档案（供好友/排行/内部接口复用）。"""
+    row = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        return None
+    prof = conn.execute("SELECT * FROM pvp_profiles WHERE user_id = ?", (user_id,)).fetchone()
+    return {"id": row["id"], "name": row["username"], **pvp_profile_dict(prof)}
+
+
+def pvp_friend_count(conn, user_id):
+    row = conn.execute(
+        "SELECT COUNT(*) AS c FROM pvp_friends WHERE user_a = ? OR user_b = ?",
+        (user_id, user_id),
+    ).fetchone()
+    return row["c"] if row else 0
+
+
+def pvp_accept_request(conn, request_row, now):
+    """把一条待处理申请转为好友关系，并清理双方其他待处理申请。"""
+    f, t = request_row["from_id"], request_row["to_id"]
+    a, b = pvp_pair(f, t)
+    if pvp_friend_count(conn, f) >= PVP_FRIEND_LIMIT:
+        raise ApiError(400, "对方好友已满")
+    if pvp_friend_count(conn, t) >= PVP_FRIEND_LIMIT:
+        raise ApiError(400, "你的好友已满")
+    conn.execute(
+        "INSERT OR IGNORE INTO pvp_friends(user_a, user_b, created_at) VALUES (?,?,?)",
+        (a, b, now),
+    )
+    conn.execute(
+        "UPDATE pvp_friend_requests SET status='declined' WHERE id<>? AND status='pending' "
+        "AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?))",
+        (request_row["id"], f, t, t, f),
+    )
+    conn.execute(
+        "UPDATE pvp_friend_requests SET status='accepted' WHERE id=?",
+        (request_row["id"],),
+    )
+
+
+def pvp_pair(a, b):
+    """好友关系统一按 (小 id, 大 id) 存储。"""
+    a, b = int(a), int(b)
+    return (a, b) if a < b else (b, a)
+
+
+def pvp_relation(conn, me, other):
+    """返回 me 与 other 的关系：friend / pending_out / pending_in / blocked / none。"""
+    now = int(time.time())
+    if conn.execute(
+        "SELECT 1 FROM pvp_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)",
+        (me, other, other, me),
+    ).fetchone():
+        return "blocked"
+    a, b = pvp_pair(me, other)
+    if conn.execute("SELECT 1 FROM pvp_friends WHERE user_a=? AND user_b=?", (a, b)).fetchone():
+        return "friend"
+    row = conn.execute(
+        "SELECT from_id FROM pvp_friend_requests WHERE status='pending' AND expires_at>? "
+        "AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) LIMIT 1",
+        (now, me, other, other, me),
+    ).fetchone()
+    if row:
+        return "pending_out" if row["from_id"] == me else "pending_in"
+    return "none"
+
+
+def pvp_expected(ra, rb):
+    return 1.0 / (1.0 + 10 ** ((rb - ra) / 400.0))
+
+
+def pvp_k_factor(profile_row):
+    """前 5 场用 K=40 快速定位，之后 K=32。"""
+    return 40 if (profile_row["placement_left"] or 0) > 0 else 32
 
 
 # ---------------------------------------------------------------- HTTP 帮助
@@ -414,6 +632,36 @@ class Handler(BaseHTTPRequestHandler):
             return self._api_leaderboard()
         if sub == "/config" and method == "GET":
             return self._api_config()
+        # ---------------- PvP 对外接口（登录账号）
+        if sub == "/pvp/profile" and method == "GET":
+            return self._api_pvp_profile()
+        if sub == "/pvp/friends" and method == "GET":
+            return self._api_pvp_friends()
+        if sub == "/pvp/friends/request" and method == "POST":
+            return self._api_pvp_friend_request()
+        if sub == "/pvp/friends/accept" and method == "POST":
+            return self._api_pvp_friend_accept()
+        if sub == "/pvp/friends/decline" and method == "POST":
+            return self._api_pvp_friend_decline()
+        if sub == "/pvp/friends/delete" and method == "POST":
+            return self._api_pvp_friend_delete()
+        if sub == "/pvp/friends/block" and method == "POST":
+            return self._api_pvp_friend_block()
+        if sub == "/pvp/search" and method == "GET":
+            return self._api_pvp_search()
+        if sub == "/pvp/records" and method == "GET":
+            return self._api_pvp_records()
+        if sub == "/pvp/leaderboard" and method == "GET":
+            return self._api_pvp_leaderboard()
+        # ---------------- PvP 内部接口（仅 127.0.0.1 Node 服务）
+        if sub == "/pvp/internal/session" and method == "POST":
+            return self._api_pvp_internal_session()
+        if sub == "/pvp/internal/users" and method == "GET":
+            return self._api_pvp_internal_users()
+        if sub == "/pvp/internal/friends" and method == "GET":
+            return self._api_pvp_internal_friends()
+        if sub == "/pvp/internal/result" and method == "POST":
+            return self._api_pvp_internal_result()
         if sub == "/admin/stats" and method == "GET":
             return self._api_admin_stats()
         if sub == "/admin/users" and method == "GET":
@@ -482,7 +730,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.client_address[0]
 
     def _current_user(self):
-        cookie_header = self.headers.get("Cookie")
+        return self._user_from_cookie(self.headers.get("Cookie"))
+
+    def _user_from_cookie(self, cookie_header):
+        """根据 Cookie 头解析登录用户；PvP 服务内部鉴权也复用这一逻辑。"""
         if not cookie_header:
             return None
         try:
@@ -512,6 +763,12 @@ class Handler(BaseHTTPRequestHandler):
             "is_admin": bool(row["is_admin"]) or row["phone"] == FIXED_ADMIN_PHONE,
         }
         return user
+
+    def _require_internal(self):
+        """内部接口：仅 Node PvP 服务持有密钥，未配置密钥时一律拒绝。"""
+        key = self.headers.get("X-Internal-Key") or ""
+        if not INTERNAL_KEY or not hmac.compare_digest(key, INTERNAL_KEY):
+            raise ApiError(403, "内部接口禁止访问")
 
     def _require_admin(self):
         user = self._current_user()
@@ -932,6 +1189,524 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         return self._json(200, {"ok": True})
+
+    # ================================================================ PvP 对外
+    def _pvp_require_user(self):
+        user = self._current_user()
+        if not user:
+            raise ApiError(401, "请先登录后再进行对战")
+        return user
+
+    def _api_pvp_profile(self):
+        user = self._pvp_require_user()
+        conn = db_connect()
+        try:
+            row = pvp_ensure_profile(conn, user["id"])
+            conn.commit()
+            prof = pvp_profile_dict(row)
+        finally:
+            conn.close()
+        return self._json(200, {
+            "user": {"id": user["id"], "name": user["username"]},
+            "profile": prof,
+        })
+
+    def _api_pvp_friends(self):
+        user = self._pvp_require_user()
+        now = int(time.time())
+        conn = db_connect()
+        try:
+            conn.execute(
+                "UPDATE pvp_friend_requests SET status='expired' WHERE status='pending' AND expires_at<=?",
+                (now,),
+            )
+            pairs = conn.execute(
+                "SELECT user_a, user_b, created_at FROM pvp_friends WHERE user_a=? OR user_b=?",
+                (user["id"], user["id"]),
+            ).fetchall()
+            friends = []
+            for row in pairs:
+                other = row["user_b"] if row["user_a"] == user["id"] else row["user_a"]
+                info = pvp_user_info(conn, other)
+                if info:
+                    info["since"] = row["created_at"]
+                    friends.append(info)
+            friends.sort(key=lambda e: e["name"])
+            incoming = [
+                {
+                    "id": r["id"], "from": r["from_id"], "name": r["name"],
+                    "rating": r["rating"] or PVP_INITIAL_RATING,
+                    "message": r["message"], "createdAt": r["created_at"],
+                }
+                for r in conn.execute(
+                    "SELECT r.id, r.from_id, r.message, r.created_at, u.username AS name, p.rating "
+                    "FROM pvp_friend_requests r JOIN users u ON u.id=r.from_id "
+                    "LEFT JOIN pvp_profiles p ON p.user_id=r.from_id "
+                    "WHERE r.to_id=? AND r.status='pending' AND r.expires_at>? ORDER BY r.created_at DESC",
+                    (user["id"], now),
+                ).fetchall()
+            ]
+            outgoing = [
+                {
+                    "id": r["id"], "to": r["to_id"], "name": r["name"],
+                    "rating": r["rating"] or PVP_INITIAL_RATING,
+                    "message": r["message"], "createdAt": r["created_at"],
+                }
+                for r in conn.execute(
+                    "SELECT r.id, r.to_id, r.message, r.created_at, u.username AS name, p.rating "
+                    "FROM pvp_friend_requests r JOIN users u ON u.id=r.to_id "
+                    "LEFT JOIN pvp_profiles p ON p.user_id=r.to_id "
+                    "WHERE r.from_id=? AND r.status='pending' AND r.expires_at>? ORDER BY r.created_at DESC",
+                    (user["id"], now),
+                ).fetchall()
+            ]
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {
+            "friends": friends,
+            "incoming": incoming,
+            "outgoing": outgoing,
+            "limits": {"friends": PVP_FRIEND_LIMIT, "requests": PVP_REQUEST_LIMIT},
+        })
+
+    def _api_pvp_friend_request(self):
+        self._check_origin()
+        user = self._pvp_require_user()
+        data = self._read_json()
+        target_id = data.get("userId")
+        username = str(data.get("username") or "").strip()
+        message = str(data.get("message") or "").strip()[:30]
+        now = int(time.time())
+        conn = db_connect()
+        try:
+            if target_id is None and username:
+                row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+                target_id = row["id"] if row else None
+            try:
+                target_id = int(target_id)
+            except (TypeError, ValueError):
+                raise ApiError(404, "找不到该玩家")
+            if target_id == user["id"]:
+                raise ApiError(400, "不能添加自己为好友")
+            target = conn.execute("SELECT id, username FROM users WHERE id = ?", (target_id,)).fetchone()
+            if not target:
+                raise ApiError(404, "找不到该玩家")
+            relation = pvp_relation(conn, user["id"], target_id)
+            if relation == "friend":
+                raise ApiError(400, "你们已经是好友")
+            if relation == "blocked":
+                raise ApiError(400, "无法添加该玩家")
+            row = conn.execute(
+                "SELECT * FROM pvp_friend_requests WHERE status='pending' AND expires_at>? "
+                "AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) ORDER BY id DESC LIMIT 1",
+                (now, user["id"], target_id, target_id, user["id"]),
+            ).fetchone()
+            if row:
+                if row["from_id"] == user["id"]:
+                    return self._json(200, {"ok": True, "status": "pending", "requestId": row["id"]})
+                # 对方已经申请过：直接互相成为好友
+                pvp_accept_request(conn, row, now)
+                conn.commit()
+                return self._json(200, {"ok": True, "status": "accepted", "requestId": row["id"]})
+            if pvp_friend_count(conn, user["id"]) >= PVP_FRIEND_LIMIT:
+                raise ApiError(400, "你的好友已满")
+            if pvp_friend_count(conn, target_id) >= PVP_FRIEND_LIMIT:
+                raise ApiError(400, "对方好友已满")
+            pending = conn.execute(
+                "SELECT COUNT(*) AS c FROM pvp_friend_requests WHERE to_id=? AND status='pending' AND expires_at>?",
+                (target_id, now),
+            ).fetchone()["c"]
+            if pending >= PVP_REQUEST_LIMIT:
+                raise ApiError(400, "对方待处理申请过多，请稍后再试")
+            cur = conn.execute(
+                "INSERT INTO pvp_friend_requests(from_id, to_id, message, status, created_at, expires_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (user["id"], target_id, message, "pending", now, now + PVP_REQUEST_TTL),
+            )
+            conn.commit()
+            return self._json(200, {"ok": True, "status": "pending", "requestId": cur.lastrowid})
+        finally:
+            conn.close()
+
+    def _api_pvp_friend_accept(self):
+        self._check_origin()
+        user = self._pvp_require_user()
+        data = self._read_json()
+        now = int(time.time())
+        conn = db_connect()
+        try:
+            try:
+                req_id = int(data.get("id"))
+            except (TypeError, ValueError):
+                raise ApiError(400, "申请编号无效")
+            row = conn.execute(
+                "SELECT * FROM pvp_friend_requests WHERE id=? AND to_id=? AND status='pending'",
+                (req_id, user["id"]),
+            ).fetchone()
+            if not row:
+                raise ApiError(404, "申请不存在或已处理")
+            if row["expires_at"] <= now:
+                conn.execute("UPDATE pvp_friend_requests SET status='expired' WHERE id=?", (req_id,))
+                conn.commit()
+                raise ApiError(400, "申请已过期")
+            pvp_accept_request(conn, row, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {"ok": True})
+
+    def _api_pvp_friend_decline(self):
+        self._check_origin()
+        user = self._pvp_require_user()
+        data = self._read_json()
+        conn = db_connect()
+        try:
+            try:
+                req_id = int(data.get("id"))
+            except (TypeError, ValueError):
+                raise ApiError(400, "申请编号无效")
+            conn.execute(
+                "UPDATE pvp_friend_requests SET status='declined' WHERE id=? AND to_id=? AND status='pending'",
+                (req_id, user["id"]),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {"ok": True})
+
+    def _api_pvp_friend_delete(self):
+        self._check_origin()
+        user = self._pvp_require_user()
+        data = self._read_json()
+        try:
+            other = int(data.get("userId"))
+        except (TypeError, ValueError):
+            raise ApiError(400, "玩家编号无效")
+        a, b = pvp_pair(user["id"], other)
+        conn = db_connect()
+        try:
+            conn.execute("DELETE FROM pvp_friends WHERE user_a=? AND user_b=?", (a, b))
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {"ok": True})
+
+    def _api_pvp_friend_block(self):
+        self._check_origin()
+        user = self._pvp_require_user()
+        data = self._read_json()
+        try:
+            other = int(data.get("userId"))
+        except (TypeError, ValueError):
+            raise ApiError(400, "玩家编号无效")
+        if other == user["id"]:
+            raise ApiError(400, "不能拉黑自己")
+        now = int(time.time())
+        a, b = pvp_pair(user["id"], other)
+        conn = db_connect()
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO pvp_blocks(user_id, blocked_id, created_at) VALUES (?,?,?)",
+                (user["id"], other, now),
+            )
+            conn.execute("DELETE FROM pvp_friends WHERE user_a=? AND user_b=?", (a, b))
+            conn.execute(
+                "UPDATE pvp_friend_requests SET status='declined' WHERE status='pending' "
+                "AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?))",
+                (user["id"], other, other, user["id"]),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {"ok": True})
+
+    def _api_pvp_search(self):
+        user = self._pvp_require_user()
+        q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0].strip()
+        if not q:
+            return self._json(200, {"entries": []})
+        conn = db_connect()
+        try:
+            if q.isdigit():
+                rows = conn.execute(
+                    "SELECT id, username FROM users WHERE id=? LIMIT 5", (int(q),)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, username FROM users WHERE username LIKE ? LIMIT 10",
+                    (q + "%",),
+                ).fetchall()
+            entries = []
+            for row in rows:
+                if row["id"] == user["id"]:
+                    continue
+                relation = pvp_relation(conn, user["id"], row["id"])
+                if relation == "blocked":
+                    continue
+                info = pvp_user_info(conn, row["id"])
+                if not info:
+                    continue
+                info["relation"] = relation
+                entries.append(info)
+        finally:
+            conn.close()
+        return self._json(200, {"entries": entries})
+
+    def _api_pvp_records(self):
+        user = self._pvp_require_user()
+        conn = db_connect()
+        try:
+            prof = pvp_profile_dict(pvp_ensure_profile(conn, user["id"]))
+            rows = conn.execute(
+                "SELECT m.*, ua.username AS name_a, ub.username AS name_b, "
+                "pa.rating AS rating_a, pb.rating AS rating_b "
+                "FROM pvp_matches m "
+                "LEFT JOIN users ua ON ua.id=m.player_a "
+                "LEFT JOIN users ub ON ub.id=m.player_b "
+                "LEFT JOIN pvp_profiles pa ON pa.user_id=m.player_a "
+                "LEFT JOIN pvp_profiles pb ON pb.user_id=m.player_b "
+                "WHERE m.player_a=? OR m.player_b=? ORDER BY m.created_at DESC LIMIT 20",
+                (user["id"], user["id"]),
+            ).fetchall()
+            conn.commit()
+        finally:
+            conn.close()
+        records = []
+        for r in rows:
+            me_is_a = r["player_a"] == user["id"]
+            my_before = r["rating_a_before"] if me_is_a else r["rating_b_before"]
+            my_after = r["rating_a_after"] if me_is_a else r["rating_b_after"]
+            opp_name = r["name_b"] if me_is_a else r["name_a"]
+            opp_rating = (r["rating_b"] if me_is_a else r["rating_a"]) or PVP_INITIAL_RATING
+            my_team = 0 if me_is_a else 1
+            if r["winner"] < 0:
+                result = "draw"
+            elif r["winner"] == my_team:
+                result = "win"
+            else:
+                result = "loss"
+            stats = {}
+            try:
+                stats = json.loads(r["stats_a"] if me_is_a else r["stats_b"]) or {}
+            except ValueError:
+                stats = {}
+            records.append({
+                "id": r["id"],
+                "mode": r["mode"],
+                "map": r["map"],
+                "result": result,
+                "rated": bool(r["rated"]),
+                "delta": (my_after - my_before) if r["rated"] else 0,
+                "rating": my_after or my_before,
+                "opponent": {"name": opp_name or "对手", "rating": opp_rating},
+                "reason": r["reason"],
+                "duration": r["duration"],
+                "stats": stats,
+                "createdAt": r["created_at"],
+            })
+        return self._json(200, {"profile": prof, "records": records})
+
+    def _api_pvp_leaderboard(self):
+        user = self._pvp_require_user()
+        conn = db_connect()
+        try:
+            rows = conn.execute(
+                "SELECT p.*, u.username FROM pvp_profiles p JOIN users u ON u.id=p.user_id "
+                "ORDER BY p.rating DESC, p.matches DESC, p.wins DESC LIMIT 50"
+            ).fetchall()
+        finally:
+            conn.close()
+        entries = []
+        for i, row in enumerate(rows, 1):
+            prof = pvp_profile_dict(row)
+            entries.append({
+                "rank": i,
+                "userId": row["user_id"],
+                "name": row["username"],
+                "rating": prof["rating"],
+                "tier": prof["rank"],
+                "matches": prof["matches"],
+                "wins": prof["wins"],
+                "winRate": prof["winRate"],
+                "me": row["user_id"] == user["id"],
+            })
+        return self._json(200, {"entries": entries})
+
+    # ================================================================ PvP 内部
+    def _api_pvp_internal_session(self):
+        self._require_internal()
+        data = self._read_json()
+        user = self._user_from_cookie(str(data.get("cookie") or ""))
+        if not user:
+            raise ApiError(401, "会话无效")
+        conn = db_connect()
+        try:
+            prof = pvp_profile_dict(pvp_ensure_profile(conn, user["id"]))
+            conn.commit()
+        finally:
+            conn.close()
+        return self._json(200, {
+            "user": {"id": user["id"], "name": user["username"]},
+            "profile": prof,
+        })
+
+    def _api_pvp_internal_users(self):
+        self._require_internal()
+        raw = (parse_qs(urlparse(self.path).query).get("ids") or [""])[0]
+        ids = []
+        for part in raw.split(","):
+            try:
+                ids.append(int(part))
+            except ValueError:
+                continue
+        ids = ids[:20]
+        conn = db_connect()
+        try:
+            users = [u for u in (pvp_user_info(conn, uid) for uid in ids) if u]
+        finally:
+            conn.close()
+        return self._json(200, {"users": users})
+
+    def _api_pvp_internal_friends(self):
+        self._require_internal()
+        try:
+            uid = int((parse_qs(urlparse(self.path).query).get("user_id") or ["0"])[0])
+        except ValueError:
+            uid = 0
+        conn = db_connect()
+        try:
+            pairs = conn.execute(
+                "SELECT user_a, user_b FROM pvp_friends WHERE user_a=? OR user_b=?",
+                (uid, uid),
+            ).fetchall()
+            friends = []
+            for row in pairs:
+                other = row["user_b"] if row["user_a"] == uid else row["user_a"]
+                info = pvp_user_info(conn, other)
+                if info:
+                    friends.append(info)
+        finally:
+            conn.close()
+        return self._json(200, {"friends": friends})
+
+    def _api_pvp_internal_result(self):
+        """对局结算：服务端唯一写入口，幂等（同一 matchId 只生效一次）。"""
+        self._require_internal()
+        data = self._read_json()
+        match_id = str(data.get("matchId") or "")[:64]
+        mode = str(data.get("mode") or "")
+        players = data.get("players")
+        if not match_id or mode not in ("turn", "realtime") or not isinstance(players, list) or len(players) != 2:
+            raise ApiError(400, "结算参数错误")
+        try:
+            ua, ub = int(players[0].get("userId")), int(players[1].get("userId"))
+            team_a = int(players[0].get("team", 0))
+            team_b = int(players[1].get("team", 1))
+        except (TypeError, ValueError):
+            raise ApiError(400, "结算玩家无效")
+        if ua == ub or team_a == team_b:
+            raise ApiError(400, "结算玩家无效")
+        try:
+            winner = int(data.get("winner", -1))
+        except (TypeError, ValueError):
+            winner = -1
+        if winner not in (-1, 0, 1):
+            winner = -1
+        rated = bool(data.get("rated")) and not bool(data.get("void"))
+        try:
+            duration = max(0, min(3600, int(data.get("duration") or 0)))
+        except (TypeError, ValueError):
+            duration = 0
+        stats_a = players[0].get("stats") if isinstance(players[0].get("stats"), dict) else {}
+        stats_b = players[1].get("stats") if isinstance(players[1].get("stats"), dict) else {}
+        now = int(time.time())
+        conn = db_connect()
+        try:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO pvp_matches(id, mode, map, player_a, player_b, winner, rated, "
+                "reason, duration, stats_a, stats_b, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    match_id, mode, str(data.get("map") or "")[:32], ua, ub, winner,
+                    1 if rated else 0, str(data.get("reason") or "")[:80], duration,
+                    json.dumps(stats_a, ensure_ascii=False), json.dumps(stats_b, ensure_ascii=False), now,
+                ),
+            )
+            if cur.rowcount == 0:
+                row = conn.execute("SELECT * FROM pvp_matches WHERE id=?", (match_id,)).fetchone()
+                prof_a = pvp_profile_dict(conn.execute(
+                    "SELECT * FROM pvp_profiles WHERE user_id=?", (row["player_a"],)).fetchone())
+                prof_b = pvp_profile_dict(conn.execute(
+                    "SELECT * FROM pvp_profiles WHERE user_id=?", (row["player_b"],)).fetchone())
+                return self._json(200, {
+                    "ok": True, "duplicate": True, "matchId": match_id,
+                    "rated": bool(row["rated"]),
+                    "delta": {"a": row["rating_a_after"] - row["rating_a_before"],
+                              "b": row["rating_b_after"] - row["rating_b_before"]},
+                    "rating": {"a": row["rating_a_after"], "b": row["rating_b_after"]},
+                    "profile": {"a": prof_a, "b": prof_b},
+                })
+            prof_a_row = pvp_ensure_profile(conn, ua)
+            prof_b_row = pvp_ensure_profile(conn, ub)
+            # 24 小时内同一对手第 3 场起不计分，防止互刷
+            if rated:
+                recent = conn.execute(
+                    "SELECT COUNT(*) AS c FROM pvp_matches WHERE rated=1 AND id<>? AND created_at>=? "
+                    "AND ((player_a=? AND player_b=?) OR (player_a=? AND player_b=?))",
+                    (match_id, now - PVP_REMATCH_WINDOW, ua, ub, ub, ua),
+                ).fetchone()["c"]
+                if recent >= PVP_ANTI_FARM_LIMIT:
+                    rated = False
+            ra0, rb0 = int(prof_a_row["rating"]), int(prof_b_row["rating"])
+            ra1, rb1 = ra0, rb0
+            if rated and winner >= 0:
+                score_a = 1.0 if winner == team_a else 0.0
+                ea = pvp_expected(ra0, rb0)
+                ra1 = max(PVP_RATING_FLOOR, int(round(ra0 + pvp_k_factor(prof_a_row) * (score_a - ea))))
+                rb1 = max(PVP_RATING_FLOOR, int(round(rb0 + pvp_k_factor(prof_b_row) * ((1 - score_a) - (1 - ea)))))
+            # 只有计分对局才更新战绩；友谊赛/作废局只落对局记录
+            if rated:
+                for uid, before, after, won, draw in (
+                    (ua, ra0, ra1, winner == team_a and winner >= 0, winner < 0),
+                    (ub, rb0, rb1, winner == team_b and winner >= 0, winner < 0),
+                ):
+                    prof = conn.execute("SELECT * FROM pvp_profiles WHERE user_id=?", (uid,)).fetchone()
+                    streak = (prof["streak"] or 0)
+                    if draw:
+                        streak = 0
+                    elif won:
+                        streak = max(1, streak + 1) if streak >= 0 else 1
+                    else:
+                        streak = min(-1, streak - 1) if streak <= 0 else -1
+                    best = max(prof["best_streak"] or 0, streak)
+                    conn.execute(
+                        "UPDATE pvp_profiles SET rating=?, peak_rating=?, matches=matches+1, "
+                        "wins=wins+?, losses=losses+?, draws=draws+?, streak=?, best_streak=?, "
+                        "placement_left=MAX(0, placement_left-1), updated_at=? WHERE user_id=?",
+                        (
+                            after, max(prof["peak_rating"] or 0, after),
+                            1 if won else 0, 1 if (not won and not draw) else 0, 1 if draw else 0,
+                            streak, best, now, uid,
+                        ),
+                    )
+            conn.execute(
+                "UPDATE pvp_matches SET rated=?, rating_a_before=?, rating_b_before=?, "
+                "rating_a_after=?, rating_b_after=? WHERE id=?",
+                (1 if rated else 0, ra0, rb0, ra1, rb1, match_id),
+            )
+            conn.commit()
+            prof_a = pvp_profile_dict(conn.execute(
+                "SELECT * FROM pvp_profiles WHERE user_id=?", (ua,)).fetchone())
+            prof_b = pvp_profile_dict(conn.execute(
+                "SELECT * FROM pvp_profiles WHERE user_id=?", (ub,)).fetchone())
+        finally:
+            conn.close()
+        return self._json(200, {
+            "ok": True, "matchId": match_id, "rated": rated,
+            "delta": {"a": ra1 - ra0, "b": rb1 - rb0},
+            "rating": {"a": ra1, "b": rb1},
+            "profile": {"a": prof_a, "b": prof_b},
+        })
 
     # ---- 排行榜：登录可见，游客不可见
     def _api_leaderboard(self):

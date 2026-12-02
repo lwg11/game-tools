@@ -1,0 +1,17 @@
+{
+  "name": "game-tools-pvp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "石器大战 PvP 实时服务（WebSocket + 服务端权威战斗）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

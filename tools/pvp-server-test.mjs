@@ -1,0 +1,188 @@
+/**
+ * PvP 服务联调测试
+ * ------------------------------------------------------------
+ * 启动临时 Python 主服务（临时数据库）+ Node PvP 服务，验证：
+ * - WebSocket 握手使用浏览器 Cookie 鉴权
+ * - hello / ping / profile:refresh 协议
+ * - 无 Cookie 连接被拒绝
+ *
+ * 运行：node tools/pvp-server-test.mjs
+ */
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import WebSocket from "../pvp/node_modules/ws/index.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "gt-pvp-it-"));
+const INTERNAL_KEY = "it-" + Math.random().toString(36).slice(2);
+
+let passed = 0;
+const failures = [];
+function check(name, cond, detail = "") {
+  if (cond) passed++;
+  else failures.push(`${name}${detail ? " :: " + detail : ""}`);
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+    srv.on("error", reject);
+  });
+}
+
+function waitFor(fn, timeout = 15000, interval = 100) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const timer = setInterval(async () => {
+      if (Date.now() - start > timeout) {
+        clearInterval(timer);
+        reject(new Error("waitFor timeout"));
+        return;
+      }
+      try {
+        if (await fn()) {
+          clearInterval(timer);
+          resolve();
+        }
+      } catch { /* 继续等 */ }
+    }, interval);
+  });
+}
+
+function connect(url, cookie) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, cookie ? { headers: { Cookie: cookie } } : undefined);
+    const timer = setTimeout(() => reject(new Error("ws connect timeout")), 8000);
+    ws.on("open", () => { clearTimeout(timer); resolve(ws); });
+    ws.on("unexpected-response", (_req, res) => {
+      clearTimeout(timer);
+      reject(new Error("HTTP " + res.statusCode));
+    });
+    ws.on("error", (err) => { clearTimeout(timer); reject(err); });
+  });
+}
+
+function collect(ws) {
+  const queue = [];
+  ws.on("message", (raw) => {
+    try { queue.push(JSON.parse(raw.toString())); } catch { /* 忽略 */ }
+  });
+  return queue;
+}
+
+async function take(queue, pred, timeout = 5000) {
+  await waitFor(() => queue.some(pred), timeout, 40);
+  const idx = queue.findIndex(pred);
+  return queue.splice(idx, 1)[0];
+}
+
+async function httpJson(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data, headers: res.headers };
+}
+
+let py, nodeProc;
+try {
+  const pyPort = await freePort();
+  const pvpPort = await freePort();
+  py = spawn("python", [path.join(ROOT, "server", "app.py")], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      GT_DB: path.join(TMP, "test.db"),
+      GT_ROOT: path.join(ROOT, "site"),
+      GT_HOST: "127.0.0.1",
+      GT_PORT: String(pyPort),
+      GT_INTERNAL_KEY: INTERNAL_KEY,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  py.stderr.on("data", () => {});
+  await waitFor(async () => (await httpJson(`http://127.0.0.1:${pyPort}/games/healthz`)).status === 200);
+  check("Python 主服务启动", true);
+
+  // 注册两个账号，拿到会话 Cookie
+  const tag = Math.random().toString(36).slice(2, 8);
+  async function register(prefix) {
+    const r = await httpJson(`http://127.0.0.1:${pyPort}/games/api/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: prefix + tag,
+        password: "pass123456",
+        phone: "139" + String(Math.floor(Math.random() * 1e8)).padStart(8, "0"),
+      }),
+    });
+    if (r.status !== 200) throw new Error("register failed " + JSON.stringify(r.data));
+    return { cookie: (r.headers.get("set-cookie") || "").split(";")[0], user: r.data.user };
+  }
+  const a = await register("甲");
+  const b = await register("乙");
+  check("账号注册成功", Boolean(a.cookie && b.cookie));
+
+  nodeProc = spawn(process.execPath, [path.join(ROOT, "pvp", "server.js")], {
+    cwd: path.join(ROOT, "pvp"),
+    env: {
+      ...process.env,
+      GT_PVP_PORT: String(pvpPort),
+      GT_API: `http://127.0.0.1:${pyPort}`,
+      GT_INTERNAL_KEY: INTERNAL_KEY,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  nodeProc.stdout.on("data", () => {});
+  nodeProc.stderr.on("data", () => {});
+  await waitFor(async () => (await httpJson(`http://127.0.0.1:${pvpPort}/healthz`)).status === 200);
+  check("Node PvP 服务启动", true);
+
+  const url = `ws://127.0.0.1:${pvpPort}/games/pvp-ws`;
+  const wsA = await connect(url, a.cookie);
+  const msgsA = collect(wsA);
+  const helloA = await take(msgsA, (m) => m.t === "hello");
+  check("握手返回 hello", helloA.t === "hello" && helloA.user.id === a.user.id, JSON.stringify(helloA));
+  check("hello 带积分档案", helloA.profile && helloA.profile.rating === 1000);
+
+  wsA.send(JSON.stringify({ t: "ping" }));
+  const pong = await take(msgsA, (m) => m.t === "pong");
+  check("ping/pong", pong.t === "pong" && typeof pong.serverTime === "number");
+
+  wsA.send(JSON.stringify({ t: "profile:refresh" }));
+  const prof = await take(msgsA, (m) => m.t === "profile");
+  check("档案刷新", prof.t === "profile" && prof.profile.id === a.user.id);
+
+  // 无 Cookie 必须被拒绝
+  let rejected = false;
+  try { await connect(url); } catch { rejected = true; }
+  check("无登录态连接被拒绝", rejected);
+
+  // 同账号第二个连接踢掉旧连接
+  const wsA2 = await connect(url, a.cookie);
+  const msgsA2 = collect(wsA2);
+  const helloA2 = await take(msgsA2, (m) => m.t === "hello");
+  check("新连接可登录", helloA2.t === "hello");
+  const kicked = await take(msgsA, (m) => m.t === "kicked", 5000).catch(() => null);
+  check("旧连接收到踢下线通知", kicked && kicked.t === "kicked", JSON.stringify(kicked));
+
+  wsA2.close();
+  wsA.close();
+} finally {
+  if (nodeProc) nodeProc.kill();
+  if (py) py.kill();
+  fs.rmSync(TMP, { recursive: true, force: true });
+}
+
+console.log(`\nPvP 服务联调：${passed} 通过，${failures.length} 失败`);
+if (failures.length) {
+  for (const f of failures) console.error(" ✗ " + f);
+  process.exit(1);
+}
+console.log("✓ 全部通过");

@@ -1,0 +1,23 @@
+[Unit]
+Description=Stone Wars PvP realtime service
+After=network.target game-tools.service
+Wants=game-tools.service
+
+[Service]
+Type=simple
+User=gametools
+Group=gametools
+WorkingDirectory=/opt/game-tools/pvp
+Environment=GT_PVP_PORT=8931
+Environment=GT_API=http://127.0.0.1:8930
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/game-tools/pvp.env
+ExecStart=/usr/bin/env node /opt/game-tools/pvp/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
