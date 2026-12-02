@@ -510,6 +510,7 @@ export class RoomManager {
           ratingError,
           you: p.team,
           players: this._players(room),
+          stats: coreResult.stats[p.team],
         },
       });
     }

@@ -37,7 +37,9 @@ function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
-    return new URL(origin).host === req.headers.host;
+    // 只比较主机名：允许同机不同端口（本地开发 Python/PvP 分端口），
+    // 跨站域名依然会被拒绝，可防止跨站 WebSocket 劫持。
+    return new URL(origin).hostname === new URL(`http://${req.headers.host}`).hostname;
   } catch {
     return false;
   }
