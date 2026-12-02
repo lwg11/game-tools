@@ -69,10 +69,16 @@ export class Terrain {
     // 动态平台（浮空岛 / 云朵 / 移动岛屿），不进入静态 grid，单独绘制与碰撞
     this.platforms = [];
     this.time = 0;
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = WORLD.w;
-    this.canvas.height = WORLD.h;
-    this.ctx = this.canvas.getContext("2d");
+    // 无头环境（Node 服务端 PvP）没有 DOM：只生成网格与碰撞数据，跳过画布
+    const canRender = typeof document !== "undefined" && !!document.createElement;
+    this.canvas = canRender ? document.createElement("canvas") : null;
+    if (this.canvas) {
+      this.canvas.width = WORLD.w;
+      this.canvas.height = WORLD.h;
+      this.ctx = this.canvas.getContext("2d");
+    } else {
+      this.ctx = null;
+    }
     this._build();
     // 无尽模式铺一层不可破坏的基岩，防止玩家把敌人脚下整片地面挖空后自动刷波
     if (level.endless) this.fillRect(0, this.rows - 2, this.cols - 1, this.rows - 1, 6);
@@ -87,7 +93,7 @@ export class Terrain {
     this._addObstacles(level);
     this._makePlatforms(level);
     this._makeDecor();
-    this.redraw(THEMES[level.theme] || THEMES.day);
+    if (this.ctx) this.redraw(THEMES[level.theme] || THEMES.day);
   }
 
   // ------------------------------------------------------------ 动态平台（浮空岛 / 云朵 / 移动岛屿）
@@ -779,6 +785,7 @@ export class Terrain {
   // ------------------------------------------------------------ 绘制
   redraw(theme) {
     const ctx = this.ctx;
+    if (!ctx) return; // 无头环境跳过绘制
     const t = theme || THEMES.day;
     ctx.clearRect(0, 0, WORLD.w, WORLD.h);
     const tile = this.tile;
