@@ -214,6 +214,7 @@ export class BattleCore {
     u.ammo[id] -= 1;
     u.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.turnSkips[team] = 0;
+    this.inputs[team].move = 0;
     if (this.mode === "turn") {
       u.fired = true;
       this.phase = "flying";
@@ -600,6 +601,8 @@ export class BattleCore {
     if (this.result) return;
     if (this._checkTeamWipe()) return;
     const finishedTeam = this.turnTeam;
+    this.inputs[0].move = 0;
+    this.inputs[1].move = 0;
     this.turnTeam = 1 - finishedTeam;
     this.activeUnit(this.turnTeam);
     this.moveBudget = PVP_MAX_MOVE;

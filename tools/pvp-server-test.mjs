@@ -164,6 +164,74 @@ try {
   try { await connect(url); } catch { rejected = true; }
   check("无登录态连接被拒绝", rejected);
 
+  const wsB = await connect(url, b.cookie);
+  const msgsB = collect(wsB);
+  await take(msgsB, (m) => m.t === "hello");
+
+  // 好友：A 申请，B 同意
+  const reqRes = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/friends/request`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: a.cookie },
+    body: JSON.stringify({ userId: b.user.id }),
+  });
+  check("好友申请成功", reqRes.status === 200 && reqRes.data.status === "pending", JSON.stringify(reqRes.data));
+  const listB = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/friends`, {
+    headers: { Cookie: b.cookie },
+  });
+  const requestId = listB.data.incoming?.[0]?.id;
+  const accept = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/friends/accept`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: b.cookie },
+    body: JSON.stringify({ id: requestId }),
+  });
+  check("好友申请被接受", accept.status === 200, JSON.stringify(accept.data));
+
+  wsA.send(JSON.stringify({ t: "friend:list" }));
+  const friendList = await take(msgsA, (m) => m.t === "friend:list");
+  check("好友列表含对方", friendList.friends.some((f) => f.id === b.user.id));
+  check("好友在线状态为 true", friendList.friends.find((f) => f.id === b.user.id)?.online === true);
+
+  // 匹配：双方进入同模式队列，积分相同应立即匹配
+  wsA.send(JSON.stringify({ t: "queue:join", mode: "turn" }));
+  wsB.send(JSON.stringify({ t: "queue:join", mode: "turn" }));
+  const foundA = await take(msgsA, (m) => m.t === "match:found", 8000);
+  const foundB = await take(msgsB, (m) => m.t === "match:found", 8000);
+  check("双方匹配成功", foundA.code === foundB.code, `${foundA.code} vs ${foundB.code}`);
+  const code = foundA.code;
+
+  const startA = await take(msgsA, (m) => m.t === "battle:start", 10000);
+  const startB = await take(msgsB, (m) => m.t === "battle:start", 10000);
+  check("倒计时后开始对战", startA.t === "battle:start" && startA.you === 0 && startB.you === 1, JSON.stringify(startA));
+  check("对战地图包含种子", Boolean(startA.map?.seed && startA.map?.era));
+
+  // 回合制权限：B 非当前回合开火应被拒绝
+  wsB.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0, power: 0.8 }));
+  const denied = await take(msgsB, (m) => m.t === "error", 5000).catch(() => null);
+  check("非行动方开火被拒绝", Boolean(denied && /轮到你/.test(denied.message)), JSON.stringify(denied));
+
+  // A 开火，等待回合切换
+  const pool = startA.map.era;
+  const weapon = { stone: "spear", iron: "crossbow", gun: "rifle", mech: "laser" }[pool] || "spear";
+  wsA.send(JSON.stringify({ t: "battle:fire", weapon, angle: 0.15, power: 0.9 }));
+  await waitFor(() => msgsA.some((m) => m.t === "battle:state" && m.state.turnTeam === 1), 15000, 60);
+  check("开火后切换到对方回合", true);
+
+  // B 主动退出：A 判胜并触发积分结算
+  wsB.send(JSON.stringify({ t: "room:leave" }));
+  const endA = await take(msgsA, (m) => m.t === "battle:end", 10000);
+  check("结算胜负正确", endA.result.winner === 0, JSON.stringify(endA.result));
+  check("匹配对局计分", endA.result.rated === true);
+  check("ELO 加分 +20", endA.result.delta === 20, JSON.stringify(endA.result));
+
+  const profRes = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/profile`, {
+    headers: { Cookie: a.cookie },
+  });
+  check("积分已落库", profRes.data.profile?.rating === 1020, JSON.stringify(profRes.data.profile));
+  const recordRes = await httpJson(`http://127.0.0.1:${pyPort}/games/api/pvp/records`, {
+    headers: { Cookie: a.cookie },
+  });
+  check("战绩已落库", recordRes.data.records?.[0]?.result === "win");
+
   // 同账号第二个连接踢掉旧连接
   const wsA2 = await connect(url, a.cookie);
   const msgsA2 = collect(wsA2);
@@ -174,6 +242,7 @@ try {
 
   wsA2.close();
   wsA.close();
+  wsB.close();
 } finally {
   if (nodeProc) nodeProc.kill();
   if (py) py.kill();

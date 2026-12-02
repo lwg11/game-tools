@@ -33,7 +33,30 @@ async function call(path, { method = "GET", body, cookie } = {}) {
   return data;
 }
 
+async function publicCall(path, cookie) {
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/games/api/pvp${path}`, {
+      headers: { Cookie: cookie || "" },
+      signal: AbortSignal.timeout(6000),
+    });
+  } catch (err) {
+    const e = new Error("主服务连接失败");
+    e.cause = err;
+    throw e;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `主服务返回 ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
 export const pvpApi = {
+  /** 好友列表（含待处理申请），使用浏览器原始 Cookie 调公开接口 */
+  friendsFull: (cookie) => publicCall("/friends", cookie),
   /** 用浏览器 Cookie 换取账号与 PvP 档案 */
   session: (cookie) => call("/session", { method: "POST", body: { cookie } }),
   /** 批量查询用户资料 */

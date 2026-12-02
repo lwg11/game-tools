@@ -10,8 +10,11 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 import { MAX_MSG_PER_SEC, MAX_PAYLOAD, PVP_PORT, HEARTBEAT_MS } from "./config.js";
 import { pvpApi } from "./python-api.js";
+import { Presence } from "./presence.js";
+import { RoomManager } from "./rooms.js";
 
 const connections = new Map(); // userId -> ws
+const presence = new Presence();
 const startedAt = Date.now();
 
 function json(obj) {
@@ -47,6 +50,35 @@ function onlineCount() {
   }
   return n;
 }
+
+/** 好友在线状态变化：只推给好友，避免泄露给陌生人 */
+async function notifyFriends(userId, status) {
+  try {
+    const data = await pvpApi.friends(userId);
+    for (const friend of data.friends || []) {
+      const peer = connections.get(friend.id);
+      if (peer) send(peer, { t: "presence", userId, status });
+    }
+  } catch { /* 主服务暂时不可用时忽略 */ }
+}
+
+// ---------------------------------------------------------------- 房间管理
+const rooms = new RoomManager({
+  sendTo: (userId, obj) => {
+    const ws = connections.get(userId);
+    if (ws) send(ws, obj);
+  },
+  isOnline: (userId) => connections.has(userId),
+  getFriendIds: async (userId) => {
+    const data = await pvpApi.friends(userId);
+    return (data.friends || []).map((f) => f.id);
+  },
+  submitResult: (payload) => pvpApi.result(payload),
+  onStatus: (userId, status) => {
+    presence.set(userId, status);
+    notifyFriends(userId, status);
+  },
+});
 
 // ---------------------------------------------------------------- HTTP
 const server = http.createServer((req, res) => {
@@ -86,6 +118,7 @@ server.on("upgrade", async (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.user = auth.user;
     ws.profile = auth.profile;
+    ws.cookie = req.headers.cookie || "";
     ws.status = "lobby";
     ws.isAlive = true;
     ws.msgWindow = { start: Date.now(), count: 0 };
@@ -102,8 +135,10 @@ wss.on("connection", (ws) => {
     old.close(4002, "kicked");
   }
   connections.set(userId, ws);
+  presence.set(userId, "lobby");
 
   send(ws, { t: "hello", user: ws.user, profile: ws.profile, serverTime: Date.now() });
+  notifyFriends(userId, "lobby");
 
   ws.on("pong", () => { ws.isAlive = true; });
   ws.on("message", (raw) => {
@@ -130,7 +165,12 @@ wss.on("connection", (ws) => {
     });
   });
   ws.on("close", () => {
-    if (connections.get(userId) === ws) connections.delete(userId);
+    // 已被同账号新连接取代：不重复清理在线状态
+    if (connections.get(userId) !== ws) return;
+    connections.delete(userId);
+    presence.remove(userId);
+    rooms.onDisconnect(ws);
+    notifyFriends(userId, "offline");
   });
   ws.on("error", () => {});
 });
@@ -149,6 +189,44 @@ async function handleMessage(ws, msg) {
       }
       return;
     }
+    case "friend:list": {
+      const data = await pvpApi.friendsFull(ws.cookie);
+      const friends = (data.friends || []).map((f) => ({
+        ...f,
+        online: connections.has(f.id),
+        status: presence.get(f.id),
+      }));
+      return send(ws, {
+        t: "friend:list",
+        friends,
+        incoming: data.incoming || [],
+        outgoing: data.outgoing || [],
+        limits: data.limits || {},
+      });
+    }
+    case "queue:join":
+      return rooms.joinQueue(ws, msg.mode);
+    case "queue:leave":
+      return rooms.leaveQueue(ws);
+    case "room:create":
+      return rooms.createRoom(ws, msg.mode);
+    case "room:join":
+      return rooms.joinRoom(ws, msg.code);
+    case "room:leave":
+      return rooms.leaveRoom(ws);
+    case "room:ready":
+      return rooms.setReady(ws, msg.ready);
+    case "room:rematch":
+      return rooms.rematch(ws);
+    case "room:resume":
+      return rooms.resume(ws, msg.code);
+    case "invite:send":
+      return rooms.invite(ws, msg.to, msg.mode);
+    case "battle:input":
+    case "battle:jump":
+    case "battle:fire":
+    case "battle:switch":
+      return rooms.handleBattleMessage(ws, msg);
     default:
       return send(ws, { t: "error", message: "未知消息" });
   }
