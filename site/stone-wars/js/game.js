@@ -1652,17 +1652,32 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
 
   _updateEndless(dt) {
     if (!this.level.endless) return;
-    if (this.phase !== "aim" && this.phase !== "flying" && this.phase !== "enemyWait") return;
+    if (this.phase === "over") return;
     if (this.enemies.some((e) => e.alive)) return;
     if (this.endlessWave > 0 && !this.endlessCleared) {
       this.endlessCleared = true;
       this._onEndlessWaveClear();
     }
-    // 敌人全灭后，立即进入下一波准备
-    if (this.phase !== "aim") {
+    // 敌人被灼烧/毒雾等持续伤害清空时可能正处于敌方瞄准或走位阶段，
+    // 这里统一收束为玩家可操作状态，避免回合卡在敌方。
+    if (this.phase !== "aim" || this.turnTeam !== 0) {
       this.phase = "aim";
       this.turnTeam = 0;
+      this.enemyAim = null;
+      this.enemyMove = null;
+      this.aiMove = null;
+      this.moveBudget = this.maxMove;
+      this.aim.active = false;
+      this.aim.locked = false;
+      this.aim.startWorld = null;
+      this.aim.currentWorld = null;
+      this.aim.dragLen = 0;
+      this.aim.maxDrag = 0;
+      this.wind = this._rollWind();
       this._updateHUD();
+      this._refreshWeaponBar();
+      this._refreshFireButton();
+      this._hideAimHint();
     }
     this.endlessWaveTimer -= dt;
     if (this.endlessWaveTimer <= 0) {
