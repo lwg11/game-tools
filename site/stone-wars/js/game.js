@@ -2397,6 +2397,10 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
       this._wtIconId = this.selectedWeapon;
     }
     document.getElementById("wtAmmo").textContent = curAmmo === Infinity ? "∞" : String(curAmmo);
+    // 当前武器不可用（无弹药/冷却/回合锁定）时图标半透明
+    const curLock = this._weaponTurnCooldown(this.selectedWeapon) > 0;
+    const curCd = !this.cheatNoCooldown && (this.weaponReadyAt[this.selectedWeapon] || 0) > this.time;
+    document.getElementById("weaponToggle").classList.toggle("empty", curAmmo <= 0 || curLock || curCd);
     // 展开/收起状态
     bar.classList.toggle("collapsed", !this.weaponBarExpanded);
     bar.classList.toggle("expanded", this.weaponBarExpanded);

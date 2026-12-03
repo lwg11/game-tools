@@ -257,6 +257,10 @@ body.normal-mode #hudCheat { display: none; }
 .weapon-toggle:hover { border-color: rgba(255, 200, 110, 0.8); transform: translateY(-1px); }
 .weapon-toggle:active { transform: scale(0.95); }
 .weapon-toggle svg { width: clamp(20px, 3vh, 26px); height: clamp(20px, 3vh, 26px); }
+.weapon-toggle .wt-icon { transition: opacity 0.15s; }
+/* 当前武器不可用时图标半透明 */
+.weapon-toggle.empty .wt-icon { opacity: 0.38; }
+.weapon-toggle.empty .wt-ammo { color: #ff9c8f; }
 /* 图标/弹药/箭头不参与命中，点击始终落在按钮上，避免图标重绘导致 click 丢失 */
 .weapon-toggle > * { pointer-events: none; }
 .weapon-toggle .wt-ammo {

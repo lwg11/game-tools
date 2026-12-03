@@ -740,6 +740,13 @@ export class PvpBattleView {
       const n = su?.ammo?.[this.selectedWeapon] ?? 0;
       ammoTag.textContent = su ? (this.infiniteAmmo || n >= 9999 ? "∞" : String(n)) : "";
     }
+    const selAmmo = su?.ammo?.[this.selectedWeapon] ?? 0;
+    const selCd = su?.cooldown?.[this.selectedWeapon] || 0;
+    const selLock = Math.max(0, (su?.turnLock?.[this.selectedWeapon] || 0) - (s?.turnNo || 1));
+    document.getElementById("pvpWeaponToggle")?.classList.toggle(
+      "empty",
+      (!this.infiniteAmmo && selAmmo <= 0 && selAmmo < 9999) || selCd > 0 || selLock > 0
+    );
     const info = document.getElementById("pvpWeaponInfo");
     if (info) {
       const w = weaponLabel(this.selectedWeapon);
