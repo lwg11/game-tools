@@ -216,6 +216,8 @@ async function handleMessage(ws, msg) {
       return rooms.updateSettings(ws, msg.settings);
     case "room:addbot":
       return rooms.addBot(ws);
+    case "room:removebot":
+      return rooms.removeBot(ws);
     case "room:join":
       return rooms.joinRoom(ws, msg.code);
     case "room:leave":

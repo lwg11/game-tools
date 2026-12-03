@@ -92,6 +92,9 @@ body.pvp-modal-open { overflow: hidden; }
 }
 .pvp-mode-card:hover { transform: translateY(-2px); border-color: rgba(255, 190, 110, 0.5); }
 .pvp-mode-card.realtime:hover { border-color: rgba(120, 220, 255, 0.5); }
+.pvp-mode-card:disabled { opacity: .55; cursor: not-allowed; filter: saturate(.6); }
+.pvp-mode-card:disabled:hover { transform: none; }
+.pvp-era-chips.busy { opacity: .5; pointer-events: none; }
 .pvp-mode-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; color: #ffbf76; }
 .pvp-mode-card.realtime .pvp-mode-tag { color: #8fe6ff; }
 .pvp-mode-card b { font-size: 22px; letter-spacing: 0.02em; }
@@ -359,6 +362,7 @@ body.pvp-in-battle { overflow: hidden; }
   background: rgba(143, 230, 255, 0.1); vertical-align: middle;
 }
 .pvp-addbot { width: 100%; margin: 0 0 12px; min-height: 38px; }
+.pvp-invite-hint { margin: -2px 0 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
 
 /* ---------------- 重连状态 ---------------- */
 .pvp-reconnect {

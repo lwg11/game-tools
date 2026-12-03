@@ -256,6 +256,15 @@ try {
   wsA.send(JSON.stringify({ t: "room:addbot" }));
   const botRoom = await take(msgsA, (m) => m.t === "room:state" && m.room.players.some((p) => p.bot), 8000);
   check("房间可添加机器人", botRoom.room.players.some((p) => p.bot && p.ready), JSON.stringify(botRoom.room.players));
+  wsA.send(JSON.stringify({ t: "room:removebot" }));
+  const botRemoved = await take(
+    msgsA,
+    (m) => m.t === "room:state" && m.room.players.length === 1 && !m.room.players.some((p) => p.bot),
+    8000,
+  );
+  check("准备前可移除机器人", !botRemoved.room.players.some((p) => p.bot), JSON.stringify(botRemoved.room.players));
+  wsA.send(JSON.stringify({ t: "room:addbot" }));
+  await take(msgsA, (m) => m.t === "room:state" && m.room.players.some((p) => p.bot), 8000);
   wsA.send(JSON.stringify({ t: "room:ready", ready: true }));
   const botStart = await take(msgsA, (m) => m.t === "battle:start", 12000);
   check("机器人自动准备并开局", Boolean(botStart.players?.some((p) => p.bot)), JSON.stringify(botStart.players));

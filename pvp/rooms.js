@@ -55,7 +55,7 @@ export class RoomManager {
     const pick = QUEUE_ERAS.has(era) ? era : "random";
     if (this.userRoom.has(ws.user.id)) this.leaveRoom(ws);
     const existing = this.userQueue.get(ws.user.id);
-    if (existing) this._removeQueue(existing);
+    if (existing) return this._err(ws, "已在匹配中，请先取消当前匹配");
     const entry = {
       userId: ws.user.id, name: ws.user.name, rating: ws.profile?.rating || 1000,
       since: Date.now(), ws, mode, era: pick,
@@ -143,6 +143,26 @@ export class RoomManager {
     room.lastAt = Date.now();
     this._broadcastRoom(room);
     if (room.players.every((p) => p.ready)) this._startCountdown(room);
+  }
+
+  /** 移除机器人陪练（未开局前可随时移除） */
+  removeBot(ws) {
+    const room = this.userRoom.get(ws.user.id);
+    if (!room) return this._err(ws, "你不在房间中");
+    if (room.hostId !== ws.user.id) return this._err(ws, "只有房主可以移除机器人");
+    if (room.status !== "waiting" && room.status !== "countdown") {
+      return this._err(ws, "对局开始后不能移除机器人");
+    }
+    const bot = room.players.find((p) => p.isBot);
+    if (!bot) return this._err(ws, "房间里没有机器人");
+    this._removePlayer(room, bot);
+    if (room.status === "countdown") {
+      room.status = "waiting";
+      room.countdown = 0;
+      for (const p of room.players) p.ready = false;
+    }
+    room.lastAt = Date.now();
+    this._broadcastRoom(room);
   }
 
   leaveRoom(ws) {

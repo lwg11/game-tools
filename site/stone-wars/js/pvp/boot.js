@@ -292,16 +292,23 @@ function handleMessage(msg) {
         S.presence[friend.id] = friend.online ? (friend.status || "lobby") : "offline";
       }
       renderFriends();
+      if (S.room) renderInviteSelect(S.room);
       break;
     case "presence":
       if (msg.userId) S.presence[msg.userId] = msg.status;
       renderFriends();
+      if (S.room) renderInviteSelect(S.room);
       break;
     case "invite": {
       const from = msg.from || {};
       if (window.confirm(`${from.name || "好友"} 邀请你进行${msg.mode === "realtime" ? "实时" : "回合制"}对战，是否进入房间？`)) {
         wsSend({ t: "room:join", code: msg.code });
       }
+      break;
+    }
+    case "invite:sent": {
+      const friend = S.friends.find((f) => f.id === Number(msg.to));
+      toast(friend ? `已邀请 ${friend.name}` : "邀请已发送", "ok");
       break;
     }
     case "queue":
@@ -368,6 +375,11 @@ function handleMessage(msg) {
     case "battle:error":
     case "error":
       if (msg.message) toast(msg.message);
+      if (S.queueMode && /匹配|队列/.test(msg.message || "")) hideQueue();
+      if (/邀请|在线|好友/.test(msg.message || "")) {
+        $("pvpInviteBtn").textContent = "邀请好友";
+        if (S.room) renderInviteSelect(S.room);
+      }
       if (reconnecting) showReconnectFailed(msg.message || "无法恢复对局，请返回大厅");
       break;
     case "kicked":
@@ -393,6 +405,7 @@ function queueRange(since) {
 function showQueue(mode, since, era = S.era) {
   S.queueMode = mode;
   S.queueSince = since;
+  setQueueBusy(true);
   show($("pvpQueue"), true);
   $("pvpQueueTitle").textContent = mode === "realtime" ? "正在匹配实时对战" : "正在匹配回合制";
   if (queueTimer) clearInterval(queueTimer);
@@ -413,6 +426,13 @@ function hideQueue() {
   if (queueTimer) clearInterval(queueTimer);
   queueTimer = null;
   S.queueMode = null;
+  setQueueBusy(false);
+}
+
+function setQueueBusy(busy) {
+  document.querySelectorAll("[data-queue]").forEach((btn) => { btn.disabled = busy; });
+  const chips = $("pvpEraChips");
+  if (chips) chips.classList.toggle("busy", busy);
 }
 
 function joinQueue(mode) {
@@ -421,8 +441,10 @@ function joinQueue(mode) {
     connectWs();
     return;
   }
+  if (S.queueMode) return toast("已在匹配中，请先取消当前匹配");
   if (S.room) return toast("请先退出当前房间");
   S.queueMode = mode;
+  setQueueBusy(true);
   wsSend({ t: "queue:join", mode, era: S.era });
   showQueue(mode, Date.now(), S.era);
 }
@@ -478,9 +500,11 @@ function renderRoom(room) {
     : room.players.length < 2
       ? "把房间码发给好友，或添加机器人陪练。"
       : hasBot
-        ? "机器人已就位，准备后开始；好友进房会自动替换机器人。"
+        ? "机器人已就位，准备后开始；好友进房会自动替换机器人，也可手动移除。"
         : "双方准备后立即开始。";
-  show($("pvpAddBotBtn"), isHost && room.status === "waiting" && room.players.length < 2);
+  const canManageBot = isHost && (room.status === "waiting" || room.status === "countdown");
+  show($("pvpAddBotBtn"), canManageBot && (hasBot || room.players.length < 2));
+  $("pvpAddBotBtn").textContent = hasBot ? "移除机器人" : "添加机器人陪练";
   renderInviteSelect(room);
   renderRoomSettings(room);
 }
@@ -592,16 +616,32 @@ function clearRoom() {
 
 function renderInviteSelect(room) {
   const select = $("pvpInviteSelect");
-  const candidates = S.friends.filter((f) => S.presence[f.id] && S.presence[f.id] !== "offline");
-  if (!candidates.length) {
-    select.innerHTML = `<option value="">暂无在线好友</option>`;
-    $("pvpInviteBtn").disabled = true;
+  const btn = $("pvpInviteBtn");
+  const hint = $("pvpInviteHint");
+  if (!select || !btn) return;
+  const players = room?.players || [];
+  const friends = S.friends
+    .filter((f) => !players.some((p) => p.id === f.id))
+    .map((f) => ({ ...f, online: Boolean(S.presence[f.id] && S.presence[f.id] !== "offline") }))
+    .sort((a, b) => Number(b.online) - Number(a.online) || String(a.name || "").localeCompare(String(b.name || "")));
+  const online = friends.filter((f) => f.online);
+  if (!friends.length) {
+    select.innerHTML = `<option value="">暂无好友</option>`;
+    btn.disabled = true;
+    if (hint) hint.textContent = "还没有好友，先在好友页添加";
     return;
   }
-  select.innerHTML = candidates
-    .map((f) => `<option value="${f.id}">${esc(f.name)} · ${f.rating || 1000}</option>`)
-    .join("");
-  $("pvpInviteBtn").disabled = false;
+  select.innerHTML = friends.map((f) => {
+    const status = !f.online ? "离线" : S.presence[f.id] === "battle" ? "对战中" : S.presence[f.id] === "queue" ? "匹配中" : "在线";
+    return `<option value="${f.id}"${f.online ? "" : " disabled"}>${esc(f.name)} · ${status} · ${f.rating || 1000} 分</option>`;
+  }).join("");
+  if (online.length) select.value = String(online[0].id);
+  btn.disabled = !online.length;
+  if (hint) {
+    hint.textContent = online.length
+      ? `可邀请 ${online.length} 位在线好友（对方需停留在联机页）`
+      : "好友都不在线；需对方打开联机页后才能邀请";
+  }
 }
 
 // ---------------------------------------------------------------- 好友
@@ -968,7 +1008,8 @@ function bindUi() {
   });
   $("pvpAddBotBtn").addEventListener("click", () => {
     if (!wsReady) return toast("正在连接对战服务，请稍候");
-    wsSend({ t: "room:addbot" });
+    const hasBot = S.room?.players.some((p) => p.bot);
+    wsSend({ t: hasBot ? "room:removebot" : "room:addbot" });
   });
   $("pvpReconnectBack").addEventListener("click", () => {
     hideReconnect();
@@ -993,10 +1034,22 @@ function bindUi() {
     }
   });
   $("pvpInviteBtn").addEventListener("click", () => {
-    const to = Number($("pvpInviteSelect").value);
+    const select = $("pvpInviteSelect");
+    const opt = select.selectedOptions?.[0];
+    const to = Number(select.value);
     if (!to) return toast("暂无可邀请的好友");
+    if (opt?.disabled) return toast("该好友不在线，需对方打开联机页");
+    const name = (opt?.textContent || "好友").split(" · ")[0];
     wsSend({ t: "invite:send", to, mode: S.room?.mode || "turn" });
-    toast("邀请已发送");
+    const btn = $("pvpInviteBtn");
+    btn.textContent = "邀请中…";
+    btn.disabled = true;
+    const hint = $("pvpInviteHint");
+    if (hint) hint.textContent = `已向 ${name} 发送邀请，等待对方进入…`;
+    setTimeout(() => {
+      btn.textContent = "邀请好友";
+      if (S.room) renderInviteSelect(S.room);
+    }, 1800);
   });
 
   $("pvpBackLobbyBtn").addEventListener("click", () => {
