@@ -58,6 +58,9 @@ export class PvpBattleView {
     this.particles = [];
     this.rings = [];
     this.texts = [];
+    this.glows = [];
+    this.screenFlash = 0;
+    this.flashColor = "#ffd08a";
     this.shake = 0;
     this.time = 0;
     this.lastTs = 0;
@@ -114,6 +117,8 @@ export class PvpBattleView {
     this.particles = [];
     this.rings = [];
     this.texts = [];
+    this.glows = [];
+    this.screenFlash = 0;
     this.shake = 0;
     this.aim.active = false;
     this.aim.startWorld = null;
@@ -303,8 +308,11 @@ export class PvpBattleView {
           this.terrain.carve(ev.x, ev.y, ev.radius * 0.8, ev.power);
           this.terrainDirty = true;
         }
-        this._spawnExplosion(ev.x, ev.y, ev.radius || 30);
-        this.shake = Math.min(14, 5 + (ev.radius || 30) * 0.06);
+        this._spawnExplosion(
+          ev.x, ev.y, ev.radius || 30,
+          ev.weapon || null, WEAPONS[ev.weapon]?.kind || null,
+        );
+        this.shake = Math.max(this.shake, Math.min(26, (ev.radius || 30) * 0.19));
       } else if (ev.type === "hit") {
         this._spawnHit(ev.x, ev.y);
       } else if (ev.type === "shot") {
@@ -334,7 +342,7 @@ export class PvpBattleView {
       } else if (ev.type === "skybolt") {
         this._spawnSkyBoltFx(ev);
       } else if (ev.type === "lightningStrike") {
-        this._spawnExplosion(ev.x, ev.y, ev.radius * 0.4, "#fff8c8");
+        this._spawnExplosion(ev.x, ev.y, ev.radius * 0.4, "skylightning", "blast", "#fff8c8");
         this.shake = Math.max(this.shake, ev.main ? 10 : 5);
       } else if (ev.type === "formation") {
         this._spawnFormationFx(ev);
@@ -353,7 +361,7 @@ export class PvpBattleView {
         });
       } else if (ev.type === "stonewall") {
         this._pushText(ev.x, ev.y - 30, ev.placed ? "搬山" : "落石", "#c8b8a8");
-        this._spawnExplosion(ev.x, ev.y, 22, "#c8b8a8");
+        this._spawnBurst(ev.x, ev.y, 22, "#c8b8a8");
       } else if (ev.type === "buff") {
         this._pushText(ev.x, ev.y - 40, ev.text || "增益", ev.color || "#ffd25e");
         for (let i = 0; i < 10; i++) {
@@ -365,7 +373,7 @@ export class PvpBattleView {
           });
         }
       } else if (ev.type === "teleport") {
-        this._spawnExplosion(ev.x, ev.y, 24, "#6fe8ff");
+        this._spawnBurst(ev.x, ev.y, 24, "#6fe8ff");
         this._spawnHit(ev.x, ev.y);
       } else if (ev.type === "mendAnchor") {
         this._pushText(ev.x, ev.y - 40, "补天锚定", "#a8ffd8");
@@ -374,7 +382,7 @@ export class PvpBattleView {
         this.rings.push({ x: ev.x, y: ev.y, r: 280, life: 0.6, max: 0.6, color: "#a8ffd8" });
       } else if (ev.type === "death") {
         this._pushText(ev.x, ev.y - 70, "倒下", "#ffb3b3");
-        this._spawnExplosion(ev.x, ev.y - 20, 18, "#ffb3b3");
+        this._spawnBurst(ev.x, ev.y - 20, 18, "#ffb3b3");
       } else if (ev.type === "turn") {
         this.aim.active = false;
         this.aim.startWorld = null;
@@ -800,18 +808,86 @@ export class PvpBattleView {
     this._drawFormationFx(ctx);
     // 瞄准预览与力度轮盘（与单机一致：只在拖动瞄准时显示）
     if (this._canAct() && this.aim.active) this._drawPlayerAim(ctx);
-    // 粒子
-    for (const pt of this.particles) {
-      const alpha = Math.max(0, pt.life / pt.max);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size * (0.6 + alpha * 0.6), 0, Math.PI * 2);
-      ctx.fill();
+    this._drawGlows(ctx);
+    // 粒子（与单机一致：烟雾先画，火光/火星使用加色混合）
+    const ordered = this.particles.slice().sort((a, b) => (a.kind === "smoke" ? 0 : 1) - (b.kind === "smoke" ? 0 : 1));
+    for (const pt of ordered) {
+      const maxLife = pt.maxLife || pt.max;
+      const a = clamp(pt.life / maxLife, 0, 1);
+      ctx.globalAlpha = a;
+      if (pt.kind === "smoke") {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (2 - a), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === "fire") {
+        ctx.globalCompositeOperation = "lighter";
+        const r = pt.size * (0.45 + a * 0.85);
+        ctx.globalAlpha = a * 0.35;
+        ctx.fillStyle = "#ff7a2a";
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = a * 0.9;
+        ctx.fillStyle = "#fff4c8";
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      } else if (pt.kind === "spark") {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(0.8, pt.size * a), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      } else if (pt.kind === "gas") {
+        ctx.globalCompositeOperation = "lighter";
+        const r = pt.size * (1.7 - a * 0.7);
+        const gg = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r);
+        gg.addColorStop(0, "rgba(138,255,106,.16)");
+        gg.addColorStop(0.6, "rgba(110,220,90,.10)");
+        gg.addColorStop(1, "rgba(90,180,70,0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      } else if (pt.kind === "chain") {
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y, Math.max(1.5, pt.size), Math.max(1, pt.size * 0.62), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (pt.kind === "dirt") {
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (0.6 + a * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
     for (const ring of this.rings) {
       const t = 1 - ring.life / ring.max;
+      if (ring.r1 !== undefined) {
+        // 单机 explode 的双层冲击波：从 r0 扩散到 r1，透明度随进度衰减
+        const radius = ring.r0 + (ring.r1 - ring.r0) * t;
+        ctx.globalAlpha = Math.max(0, (1 - t) * 0.7);
+        ctx.strokeStyle = ring.color;
+        ctx.lineWidth = 3 * (1 - t) + 1;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        continue;
+      }
       ctx.globalAlpha = Math.max(0, ring.life / ring.max) * 0.8;
       ctx.strokeStyle = ring.color;
       ctx.lineWidth = 2.5;
@@ -820,6 +896,14 @@ export class PvpBattleView {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    if (this.screenFlash > 0.004) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = this.screenFlash;
+      ctx.fillStyle = this.flashColor;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
     ctx.restore();
     // 文字不参与镜像，避免倒着显示
     ctx.save();
@@ -1146,7 +1230,7 @@ export class PvpBattleView {
       b.t += dt;
       if (!b.struck && b.t >= b.delay) {
         b.struck = true;
-        this._spawnExplosion(b.tx, b.ty, 24, "#fff8c8");
+        this._spawnExplosion(b.tx, b.ty, 24, "skylightning", "blast", "#fff8c8");
         this.shake = Math.max(this.shake, b.main ? 10 : 4);
       }
       if (b.t > b.delay + 0.45) this.skyBolts.splice(i, 1);
@@ -1359,7 +1443,28 @@ export class PvpBattleView {
     this.rings.push({ x: ev.x, y: ev.y, r: R, life: 0.5, max: 0.5, color: "#8aff6a" });
   }
 
-  _spawnExplosion(x, y, radius, color = "#ffb15c") {
+  /** 爆炸中心辉光（复刻单机 _drawGlows） */
+  _drawGlows(ctx) {
+    if (!this.glows.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const g of this.glows) {
+      const k = Math.max(0, g.life / g.max);
+      const r = g.r * (1.5 - k * 0.5);
+      const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, r);
+      grad.addColorStop(0, g.color);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = k * 0.85;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** 轻量色光爆发（传送/落石/倒下等非爆炸事件） */
+  _spawnBurst(x, y, radius, color = "#ffb15c") {
     const count = Math.min(34, 12 + Math.round(radius * 0.28));
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -1375,6 +1480,187 @@ export class PvpBattleView {
       });
     }
     this.rings.push({ x, y, r: radius * 1.4, life: 0.42, max: 0.42, color });
+  }
+
+  /** 爆炸特效：逐项复刻单机 explode 的粒子/冲击波/辉光/闪光 */
+  _spawnExplosion(x, y, radius, weaponType = null, kind = null, override = null) {
+    const beam = kind === "laser";
+    const cultFx = {
+      sword:      { ring: "#a8d8ff", glow: "rgba(168,216,255,.75)", flash: "#a8d8ff", spark: "#d8ecff" },
+      fireball:   { ring: "#ff8a4a", glow: "rgba(255,138,74,.75)",  flash: "#ff8a4a", spark: "#ffd15c" },
+      thunder:    { ring: "#ffe95c", glow: "rgba(255,233,92,.8)",   flash: "#ffe95c", spark: "#fff8c8" },
+      swordarray: { ring: "#ffd25e", glow: "rgba(255,210,94,.7)",  flash: "#ffd25e", spark: "#fff0b8" },
+      dragonpalm: { ring: "#ff8a5a", glow: "rgba(255,138,90,.8)",   flash: "#ff8a5a", spark: "#ffd25e" },
+      shieldcharm:{ ring: "#ffd25e", glow: "rgba(255,210,94,.75)",  flash: "#ffd25e", spark: "#fff8c8" },
+      soulchain:  { ring: "#b48ce8", glow: "rgba(180,140,232,.75)", flash: "#b48ce8", spark: "#d8b8ff" },
+      teleport:   { ring: "#6fe8ff", glow: "rgba(111,232,255,.75)", flash: "#6fe8ff", spark: "#d8f4ff" },
+      poisonmist: { ring: "#8aff6a", glow: "rgba(138,255,106,.7)",  flash: "#8aff6a", spark: "#d8ffc8" },
+      heal:       { ring: "#6affa8", glow: "rgba(106,255,168,.7)",  flash: "#6affa8", spark: "#d8ffe8" },
+      storm:      { ring: "#6ac8ff", glow: "rgba(106,200,255,.75)", flash: "#6ac8ff", spark: "#d8ecff" },
+      skylightning:{ ring: "#fff8c8", glow: "rgba(255,248,200,.8)", flash: "#fff8c8", spark: "#ffffff" },
+      formation:  { ring: "#ff6a9a", glow: "rgba(255,106,154,.75)", flash: "#ff6a9a", spark: "#ffd8e8" },
+      mend:       { ring: "#a8ffd8", glow: "rgba(168,255,216,.75)", flash: "#a8ffd8", spark: "#d8ffe8" },
+    }[weaponType];
+    this.shake = Math.max(this.shake, Math.min(26, radius * 0.19));
+    const ringColor = override || (cultFx ? cultFx.ring : beam ? "#9ff4ff" : "#ffe0a0");
+    const ringColor2 = override || (cultFx ? cultFx.glow : beam ? "rgba(110,230,255,.7)" : "rgba(255,170,90,.7)");
+    this.rings.push({ x, y, r0: radius * 0.25, r1: radius * 1.55, life: 0.34, max: 0.34, color: ringColor });
+    this.rings.push({ x, y, r0: radius * 0.1, r1: radius * 2.1, life: 0.55, max: 0.55, color: ringColor2 });
+    this.glows.push({
+      x, y, r: radius * 1.15, life: 0.34, max: 0.34,
+      color: override || (cultFx ? cultFx.glow : beam ? "rgba(120,240,255,.75)" : "rgba(255,190,110,.75)"),
+    });
+    if (radius >= 80) {
+      this.screenFlash = Math.max(this.screenFlash, Math.min(0.42, radius / 420));
+      this.flashColor = override || (cultFx ? cultFx.flash : beam ? "#9ff4ff" : "#ffd08a");
+    }
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const TAU = Math.PI * 2;
+    // ---- 修仙武器特殊爆炸特效（与单机一致） ----
+    if (cultFx) {
+      if (weaponType === "thunder") {
+        this.rings.push({ x, y: y - 200, r0: 4, r1: radius * 1.8, life: 0.28, max: 0.28, color: "#fff8c8" });
+        for (let i = 0; i < 16; i++) {
+          const a = rand(0, TAU);
+          const sp = rand(200, 600);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 100,
+            life: rand(0.2, 0.5), maxLife: 0.5, size: rand(1.5, 3),
+            color: "#fff8c8", kind: "spark", gravity: 200,
+          });
+        }
+        this.particles.push({
+          x, y: y - 100, vx: 0, vy: 800,
+          life: 0.15, maxLife: 0.15, size: radius * 0.8,
+          color: "rgba(255,248,200,.6)", kind: "fire", gravity: 0,
+        });
+      }
+      if (weaponType === "dragonpalm") {
+        for (let i = 0; i < 4; i++) {
+          this.rings.push({ x, y, r0: radius * (0.15 + i * 0.12), r1: radius * (1.0 + i * 0.45), life: 0.38 + i * 0.1, max: 0.38 + i * 0.1, color: `rgba(255,${160 + i * 25},${70 + i * 20},${0.65 - i * 0.12})` });
+        }
+        for (let i = 0; i < 24; i++) {
+          const t = i / 24;
+          const a = t * TAU * 2.5;
+          const r = radius * (0.2 + t * 0.8);
+          this.particles.push({
+            x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.5,
+            vx: Math.cos(a) * 200, vy: Math.sin(a) * 140 - 50,
+            life: rand(0.3, 0.8), maxLife: 0.8, size: rand(2, 6),
+            color: Math.random() < 0.4 ? "#ffd25e" : "#ff8a5a", kind: "fire", gravity: -50,
+          });
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = rand(-0.5, 0.5);
+          const sp = rand(300, 600);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            life: rand(0.15, 0.35), maxLife: 0.35, size: rand(2, 4),
+            color: "#ffd25e", kind: "spark", gravity: 100,
+          });
+        }
+      }
+      if (weaponType === "swordarray") {
+        this.rings.push({ x, y, r0: radius * 0.3, r1: radius * 1.8, life: 0.3, max: 0.3, color: "rgba(168,216,255,.6)" });
+        this.rings.push({ x, y, r0: radius * 0.15, r1: radius * 1.3, life: 0.45, max: 0.45, color: "rgba(200,230,255,.5)" });
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU + rand(-0.15, 0.15);
+          const sp = rand(250, 550);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80,
+            life: rand(0.25, 0.5), maxLife: 0.5, size: rand(2, 4),
+            color: Math.random() < 0.5 ? "#a8d8ff" : "#d8ecff", kind: "spark", gravity: 300,
+          });
+        }
+        this.particles.push({
+          x, y: y - 60, vx: 0, vy: 600,
+          life: 0.2, maxLife: 0.2, size: radius * 0.6,
+          color: "rgba(168,216,255,.5)", kind: "fire", gravity: 0,
+        });
+      }
+      if (weaponType === "shieldcharm") {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          this.particles.push({
+            x: x + Math.cos(a) * 10, y: y + Math.sin(a) * 10,
+            vx: Math.cos(a) * 120, vy: Math.sin(a) * 120 - 60,
+            life: rand(0.3, 0.6), maxLife: 0.6, size: rand(2, 4),
+            color: "#ffd25e", kind: "spark", gravity: -20,
+          });
+        }
+      }
+      if (weaponType === "soulchain") {
+        for (let i = 0; i < 14; i++) {
+          const a = rand(0, TAU);
+          const sp = rand(100, 350);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 50,
+            life: rand(0.3, 0.6), maxLife: 0.6, size: rand(2, 4),
+            color: Math.random() < 0.5 ? "#b48ce8" : "#d8b8ff", kind: "spark", gravity: -30,
+          });
+        }
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * TAU + rand(-0.2, 0.2);
+          const sp = rand(180, 420);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80,
+            life: rand(0.35, 0.7), maxLife: 0.7, size: rand(2.5, 4.5),
+            color: i % 2 ? "#8a5ab8" : "#d8b8ff", kind: "chain", gravity: 520,
+          });
+        }
+      }
+      if (weaponType === "sword") {
+        for (let i = 0; i < 8; i++) {
+          const a = rand(0, TAU);
+          const sp = rand(150, 400);
+          this.particles.push({
+            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            life: rand(0.15, 0.35), maxLife: 0.35, size: rand(1, 2.5),
+            color: "#d8ecff", kind: "spark", gravity: 200,
+          });
+        }
+      }
+    }
+    // 泥土 / 火焰 / 火星 / 黑烟（与单机 explode 完全一致）
+    const dirtCount = kind === "spear" ? 10 : Math.min(44, 12 + Math.floor(radius * 0.32));
+    for (let i = 0; i < dirtCount; i++) {
+      this.particles.push({
+        x: x + rand(-6, 6), y: y + rand(-6, 6),
+        vx: rand(-280, 280), vy: rand(-360, -40),
+        life: rand(0.5, 1.3), maxLife: 1.3, size: rand(2, 7),
+        color: this.theme?.dirt?.[1] || "#6b5a44", kind: "dirt", gravity: 900,
+      });
+    }
+    const fireCount = kind === "spear" ? 6 : Math.min(44, 12 + Math.floor(radius * 0.3));
+    for (let i = 0; i < fireCount; i++) {
+      this.particles.push({
+        x: x + rand(-8, 8), y: y + rand(-8, 8),
+        vx: rand(-230, 230), vy: rand(-300, 20),
+        life: rand(0.26, 0.78), maxLife: 0.78, size: rand(4, 13),
+        color: beam
+          ? (Math.random() < 0.5 ? "#9ff4ff" : "#5fd4ff")
+          : (Math.random() < 0.5 ? "#ffd15c" : "#ff6a2a"),
+        kind: "fire", gravity: -60,
+      });
+    }
+    const sparkCount = Math.min(30, 6 + Math.floor(radius * 0.2));
+    for (let i = 0; i < sparkCount; i++) {
+      const a = rand(0, TAU);
+      const sp = rand(160, 520);
+      this.particles.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+        life: rand(0.18, 0.42), maxLife: 0.42, size: rand(1.2, 2.6),
+        color: override || (beam ? "#d8fbff" : "#ffe8a8"), kind: "spark", gravity: 260,
+      });
+    }
+    for (let i = 0; i < (kind === "spear" ? 3 : 12); i++) {
+      this.particles.push({
+        x: x + rand(-18, 18), y: y + rand(-18, 18),
+        vx: rand(-80, 80), vy: rand(-120, -10),
+        life: rand(0.6, 1.2), maxLife: 1.2, size: rand(10, 24),
+        color: "rgba(60,55,50,.45)", kind: "smoke", gravity: -30,
+      });
+    }
   }
 
   _spawnHit(x, y) {
@@ -1397,13 +1683,25 @@ export class PvpBattleView {
       p.life -= dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 320 * dt;
+      p.vy += (p.gravity != null ? p.gravity : 320) * dt;
       p.vx *= 0.985;
+      if (p.kind === "dirt" && p.gravity > 0 && this.terrain) {
+        const gy = this.terrain.surfaceBelow(p.x, p.y - 4);
+        if (gy !== null && p.y > gy) {
+          p.y = gy;
+          p.vy *= -0.25;
+          p.vx *= 0.6;
+          if (Math.abs(p.vy) < 10) p.vy = 0;
+        }
+      }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
     for (const r of this.rings) r.life -= dt;
     this.rings = this.rings.filter((r) => r.life > 0);
+    for (const g of this.glows) g.life -= dt;
+    this.glows = this.glows.filter((g) => g.life > 0);
     for (const t of this.texts) t.life -= dt;
     this.texts = this.texts.filter((t) => t.life > 0);
+    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - dt * 2.2);
   }
 }
