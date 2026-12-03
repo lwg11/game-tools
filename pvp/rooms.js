@@ -469,6 +469,7 @@ export class RoomManager {
       weapons: room.era === "random" ? [] : pvpWeaponPool(room.era),
       unitCount: 3,
       turnSeconds: PVP_TURN_SECONDS,
+      noCooldown: false,
     };
     room.hostId = a.userId;
     for (const [entry, team] of [[a, 0], [b, 1]]) {
@@ -581,6 +582,7 @@ export class RoomManager {
       weapons: weapons.length ? allowed.filter((id) => weapons.includes(id)) : [...allowed],
       unitCount: Math.max(1, Math.min(5, Math.round(Number(settings.unitCount) || 3))),
       turnSeconds: Number(settings.turnSeconds) === 0 ? 0 : PVP_TURN_SECONDS,
+      noCooldown: settings.noCooldown === true || settings.noCooldown === "true",
     };
     room.era = finalSettings.era;
     room.settings = finalSettings;

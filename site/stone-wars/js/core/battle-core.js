@@ -49,6 +49,7 @@ export class BattleCore {
       unitCount: settings.unitCount,
       mapKey: settings.mapKey || map.key,
       turnSeconds: settings.turnSeconds === 0 ? 0 : PVP_TURN_SECONDS,
+      noCooldown: Boolean(settings.noCooldown),
     };
     this.era = this.settings.era;
     this.weaponPool = [...this.settings.weapons];
@@ -81,6 +82,7 @@ export class BattleCore {
     this.overtime = 0;
     this.moveBudget = PVP_MAX_MOVE;
     this.turnSeconds = this.settings.turnSeconds;
+    this.noCooldown = this.settings.noCooldown;
     this.turnLeft = this.mode === "turn" ? this.turnSeconds : PVP_REALTIME_SECONDS;
     this.time = 0;
     this.battleTime = 0;
@@ -213,8 +215,9 @@ export class BattleCore {
     return true;
   }
 
-  /** 神通回合冷却剩余（UI 与校验共用） */
+  /** 神通回合冷却剩余（UI 与校验共用；无冷却房间恒为 0） */
   turnCooldownLeft(u, id) {
+    if (this.noCooldown) return 0;
     return Math.max(0, (u.turnLock?.[id] || 0) - this.turnNo);
   }
 
@@ -231,8 +234,8 @@ export class BattleCore {
     if (!weapon || !this.weaponPool.includes(id)) return { ok: false, error: "该武器不在本局武器栏" };
     if ((u.ammo[id] || 0) <= 0) return { ok: false, error: "弹药已耗尽" };
     if (this.mode === "turn" && u.fired) return { ok: false, error: "本回合已经出手" };
-    if (this.mode === "realtime" && (u.cooldown[id] || 0) > 0) return { ok: false, error: "武器冷却中" };
-    if (this.mode === "turn" && weapon.turnCooldown && this.turnCooldownLeft(u, id) > 0) {
+    if (this.mode === "realtime" && !this.noCooldown && (u.cooldown[id] || 0) > 0) return { ok: false, error: "武器冷却中" };
+    if (this.mode === "turn" && !this.noCooldown && weapon.turnCooldown && this.turnCooldownLeft(u, id) > 0) {
       return { ok: false, error: `${weapon.name}还需 ${this.turnCooldownLeft(u, id)} 回合冷却` };
     }
     let angle = Number(opts.angle);
@@ -245,7 +248,7 @@ export class BattleCore {
     u.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.turnSkips[team] = 0;
     this.inputs[team].move = 0;
-    if (this.mode === "turn" && weapon.turnCooldown) {
+    if (this.mode === "turn" && !this.noCooldown && weapon.turnCooldown) {
       u.turnLock[id] = this.turnNo + weapon.turnCooldown + 1;
     }
 
@@ -260,7 +263,7 @@ export class BattleCore {
         u.fired = true;
         this.phase = "flying";
         this.resolveT = 0;
-      } else {
+      } else if (!this.noCooldown) {
         u.cooldown[id] = weapon.cooldown || 1;
       }
       return { ok: true };
@@ -301,7 +304,7 @@ export class BattleCore {
       u.fired = true;
       this.phase = "flying";
       this.resolveT = 0;
-    } else {
+    } else if (!this.noCooldown) {
       u.cooldown[id] = weapon.cooldown || 0.5;
     }
     this.effects.push({

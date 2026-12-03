@@ -380,6 +380,39 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("瞬移方向由瞄准决定（向左）", Math.abs(u2.x - 320) < 2, String(u2.x));
 }
 
+// 20. 房间可开启技能无冷却
+{
+  const on = normalizeRoomSettings({ era: "stone", noCooldown: true }, "stone");
+  check("房间可开启无冷却", on.ok && on.settings.noCooldown === true, JSON.stringify(on.settings));
+  const off = normalizeRoomSettings({ era: "stone" }, "stone");
+  check("无冷却默认关闭", off.ok && off.settings.noCooldown === false, JSON.stringify(off.settings));
+
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const core = new BattleCore({
+    mode: "turn", map, seed: 41, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["teleport"], unitCount: 2, noCooldown: true },
+  });
+  const u = core.activeUnit(0);
+  core.fire(0, { weapon: "teleport", angle: 0, power: 0.5 });
+  check("无冷却时瞬移不进入冷却", core.turnCooldownLeft(u, "teleport") === 0, String(core.turnCooldownLeft(u, "teleport")));
+
+  const rt = new BattleCore({
+    mode: "realtime", map, seed: 42, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["spear"], unitCount: 2, noCooldown: true },
+  });
+  const a = rt.fire(0, { weapon: "spear", angle: 0, power: 0.6 });
+  const b = rt.fire(0, { weapon: "spear", angle: 0, power: 0.6 });
+  check("无冷却时可连续开火", a.ok && b.ok, `${a.error || ""}/${b.error || ""}`);
+
+  const rt2 = new BattleCore({
+    mode: "realtime", map, seed: 43, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["spear"], unitCount: 2 },
+  });
+  rt2.fire(0, { weapon: "spear", angle: 0, power: 0.6 });
+  const blocked = rt2.fire(0, { weapon: "spear", angle: 0, power: 0.6 });
+  check("正常房间仍受冷却限制", !blocked.ok, blocked.error || "");
+}
+
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);
 if (failures.length) {
   for (const f of failures) console.error(" ✗ " + f);

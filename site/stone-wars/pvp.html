@@ -9,7 +9,7 @@
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/css/base.css">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./pvp.css?v=7">
+  <link rel="stylesheet" href="./pvp.css?v=8">
 </head>
 <body class="pvp-body">
   <div class="pvp-boot" id="pvpBoot">正在进入对战大厅…</div>
@@ -208,6 +208,16 @@
           </div>
           <span class="pvp-set-limit">不限时适合慢慢思考</span>
         </div>
+        <div class="pvp-set-row">
+          <span class="pvp-set-label">技能冷却</span>
+          <div class="pvp-dd" id="pvpSetCooldown">
+            <button class="pvp-dd-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span class="pvp-dd-value">正常</span><i class="pvp-dd-caret"></i>
+            </button>
+            <div class="pvp-dd-menu" role="listbox"></div>
+          </div>
+          <span class="pvp-set-limit">无冷却适合练习</span>
+        </div>
         <div class="pvp-set-row pvp-set-weapons">
           <span class="pvp-set-label">可用武器</span>
           <div class="pvp-set-weapon-list" id="pvpSetWeapons"></div>
@@ -308,6 +318,6 @@
 
   <div class="pvp-toast" id="pvpToast" hidden></div>
 
-  <script type="module" src="./js/pvp/boot.js?v=10"></script>
+  <script type="module" src="./js/pvp/boot.js?v=11"></script>
 </body>
 </html>
