@@ -273,7 +273,7 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("9 把武器白名单合法", nine.ok && nine.settings.weapons.length === 9);
 }
 
-// 15. 诛仙阵：与单机一致的落剑模拟（穿透伤害 / 不毁地形 / 逐把落地）
+// 15. 诛仙阵：与单机一致的落剑模拟（穿透伤害 / 损伤地形耐久 / 逐把落地）
 {
   const map = PVP_MAPS.find((m) => m.era === "cultivation");
   const core = new BattleCore({
@@ -287,6 +287,7 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   enemy.onGround = true;
   const gridBefore = core.terrain.grid.slice();
   const hpBefore = enemy.hp;
+  const terrainHpBefore = core.terrain.hp.slice();
   core._spawnSwordFormation(enemy.x, enemy.y, 0, 38, 80);
   check("诛仙阵生成 9 把剑", core.swordFormation.length === 9, String(core.swordFormation.length));
   check(
@@ -299,13 +300,24 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   for (let i = 0; i < 30; i++) core.tick(1 / 30);
   check("诛仙阵落地后清空", core.swordFormation.length === 0, String(core.swordFormation.length));
   check("巨剑沿途贯穿伤害", hpBefore - enemy.hp > 30, `${hpBefore}->${enemy.hp}`);
+  const damaged = terrainHpBefore.reduce((n, v, i) => n + (v !== core.terrain.hp[i] ? 1 : 0), 0);
+  const survived = terrainHpBefore.reduce(
+    (n, v, i) => n + (v !== core.terrain.hp[i] && core.terrain.grid[i] !== 0 ? 1 : 0), 0,
+  );
+  const changed = gridBefore.reduce((n, v, i) => n + (v !== core.terrain.grid[i] ? 1 : 0), 0);
   check(
-    "诛仙阵不破坏地形",
-    gridBefore.every((v, i) => v === core.terrain.grid[i]),
+    "诛仙阵损伤地形耐久（不一次炸空）",
+    damaged > 0 && survived > 0,
+    `damaged=${damaged}, survived=${survived}, broken=${changed}`,
   );
   const strikes = core.effects.filter((e) => e.type === "formationStrike");
   check("诛仙阵 9 把剑各自落地", strikes.length === 9, String(strikes.length));
   check("巨剑落点事件带 blast", strikes.some((e) => e.big && e.radius === 80), JSON.stringify(strikes.filter((e) => e.big)));
+  check(
+    "巨剑落点事件带地形耐久参数",
+    strikes.some((e) => e.big && e.terrainHits === 2 && e.terrainR > 0),
+    JSON.stringify(strikes.filter((e) => e.big)),
+  );
 }
 
 // 16. 联机血条加长：满血可承受一发诛仙阵

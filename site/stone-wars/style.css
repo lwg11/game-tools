@@ -243,8 +243,10 @@ body.normal-mode #hudCheat { display: none; }
   width: var(--ctrl-size, clamp(44px, 6.4vh, 56px));
   height: var(--ctrl-size, clamp(44px, 6.4vh, 56px));
   border-radius: 14px;
-  border: 1px solid rgba(255, 190, 92, 0.55);
-  background: linear-gradient(180deg, rgba(110, 77, 40, 0.95), rgba(52, 34, 20, 0.95));
+  border: 1px solid rgba(255, 190, 92, 0.5);
+  /* 与移动/跳跃按钮一致的半透明玻璃底板，避免遮挡战场 */
+  background: rgba(22, 24, 30, 0.55);
+  backdrop-filter: blur(8px);
   color: #e8dfd0;
   display: flex;
   align-items: center;

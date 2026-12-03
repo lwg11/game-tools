@@ -361,7 +361,7 @@ export class PvpBattleView {
         this._spawnSwordRainFx(ev);
       } else if (ev.type === "swordrainHit") {
         if (this.terrain && ev.radius > 0) {
-          this.terrain.carve(ev.x, ev.y, ev.radius, ev.power);
+          this.terrain.damage(ev.x, ev.y, ev.radius, ev.hits || 1);
           this.terrainDirty = true;
         }
         this._spawnHit(ev.x, ev.y);
@@ -369,6 +369,10 @@ export class PvpBattleView {
         this._spawnSkyBoltFx(ev);
       } else if (ev.type === "lightningStrike") {
         this._spawnExplosion(ev.x, ev.y, ev.radius * 0.4, "skylightning", "blast", "#fff8c8");
+        if (this.terrain && ev.terrainR > 0) {
+          this.terrain.damage(ev.x, ev.y + 2, ev.terrainR, ev.terrainHits || 1);
+          this.terrainDirty = true;
+        }
         this.shake = Math.max(this.shake, ev.main ? 10 : 5);
       } else if (ev.type === "formation") {
         this._spawnFormationFx(ev);
@@ -376,7 +380,11 @@ export class PvpBattleView {
         // 巨剑穿透命中：粉紫剑芒（与单机 spawnParticles 一致）
         this._spawnFormationSparks(ev.x, ev.y, 8, "#ff6a9a");
       } else if (ev.type === "formationStrike") {
-        // 落点特效由本地剑阵动画负责，这里只补一次震屏
+        // 落点特效由本地剑阵动画负责，这里补震屏与地形耐久伤害
+        if (this.terrain && ev.terrainR > 0) {
+          this.terrain.damage(ev.x, ev.big ? ev.y : ev.y + 6, ev.terrainR, ev.terrainHits || 1);
+          this.terrainDirty = true;
+        }
         this.shake = Math.max(this.shake, ev.big ? 12 : 4);
       } else if (ev.type === "poisoncloud") {
         this._spawnPoisonFx(ev);

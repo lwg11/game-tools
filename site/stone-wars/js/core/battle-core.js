@@ -1089,10 +1089,12 @@ export class BattleCore {
           s.stuck = true;
           s.stuckT = 0;
           s.stuckAngle = Math.atan2(s.vy, s.vx);
-          this.terrain.carve(s.x, s.y, s.blast * 0.3, s.damage * 0.5);
+          const tR = round1(Math.max(10, s.blast * 0.28));
+          // 飞剑插地：只造成 1 次耐久伤害，土石先开裂再崩塌（与单机一致）
+          this.terrain.damage(s.x, s.y, tR, 1);
           this.effects.push({
             type: "swordrainHit", x: round1(s.x), y: round1(s.y), team: s.team,
-            radius: round1(s.blast * 0.3), power: round1(s.damage * 0.5),
+            radius: tR, hits: 1,
           });
           stuck = true;
         }
@@ -1133,9 +1135,14 @@ export class BattleCore {
       if (!b.struck && b.t >= b.delay) {
         b.struck = true;
         this._explodeArea(b.tx, b.ty, b.radius, b.damage * (b.main ? 1 : 0.42), b.team, {});
+        // 雷霆对地形：主雷 2 次、周边小雷 1 次耐久伤害（弱于爆炸，与单机一致）
+        const tR = round1(b.main ? Math.max(28, b.radius * 0.34) : Math.max(11, b.radius * 0.26));
+        const tHits = b.main ? 2 : 1;
+        this.terrain.damage(b.tx, b.ty + 2, tR, tHits);
         this.effects.push({
           type: "lightningStrike", x: round1(b.tx), y: round1(b.ty),
           radius: Math.round(b.radius), main: b.main, team: b.team,
+          terrainR: tR, terrainHits: tHits,
         });
       }
       if (b.t > b.delay + 0.5) this.skyBolts.splice(i, 1);
@@ -1201,9 +1208,13 @@ export class BattleCore {
             s.y = s.gy - 10;
             // 落地：巨剑对地面造成 1.1 倍范围伤害
             this._explodeArea(s.x, s.gy, s.blast, s.damage * 1.1, s.team, {});
+            // 巨剑插地：2 次耐久伤害（弱于爆炸，与单机一致）
+            const tR = round1(Math.max(26, s.blast * 0.5));
+            this.terrain.damage(s.x, s.gy, tR, 2);
             this.effects.push({
               type: "formationStrike", x: round1(s.x), y: round1(s.gy),
               radius: Math.round(s.blast), big: true, team: s.team,
+              terrainR: tR, terrainHits: 2,
             });
             landed = true;
           }
@@ -1211,9 +1222,12 @@ export class BattleCore {
           // 小剑：撞停在建筑/平台表面，不穿透
           s.y = Math.min(s.y, s.gy - 4);
           this._explodeArea(s.x, s.y + 10, s.blast * 0.55, s.damage * 0.55, s.team, {});
+          // 小剑落点：1 次耐久伤害，只在石面上留下裂痕（与单机一致）
+          this.terrain.damage(s.x, s.y + 6, 12, 1);
           this.effects.push({
             type: "formationStrike", x: round1(s.x), y: round1(s.y),
             radius: Math.round(s.blast * 0.55), big: false, team: s.team,
+            terrainR: 12, terrainHits: 1,
           });
           landed = true;
         }

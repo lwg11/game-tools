@@ -152,8 +152,12 @@ export function mountCultivation(StoneWars) {
             // 插地冲击波（金色）
             this.rings.push({ x: s.x, y: s.y, r: 4, max: 30, t: 0, life: 0.2, color: "rgba(255,205,92,.6)" });
             this.spawnParticles(s.x, s.y, 8, "#ffd25e", "spark");
-            this.terrain.carve(s.x, s.y, s.blast * 0.3, s.damage * 0.5);
-            this.terrainDirty = true;
+            // 飞剑插地：只造成 1 次耐久伤害（远小于爆炸），土石先开裂再崩塌
+            const tRes = this.terrain.damage(s.x, s.y, Math.max(10, s.blast * 0.28), 1);
+            if (tRes.hit) {
+              this.terrainDirty = true;
+              this.spawnParticles(s.x, s.y, tRes.broken ? 8 : 4, this.theme.dirt[1], "dirt");
+            }
             stuck = true;
             break;
           }
@@ -215,7 +219,7 @@ export function mountCultivation(StoneWars) {
     },
 
     // ------------------------------------------------------------ 天雷灭世：天降雷霆
-    /** 引雷子落点处，大范围内降下多道雷霆（不摧毁地形） */
+    /** 引雷子落点处，大范围内降下多道雷霆（灼裂落点土石，但破坏力小于爆炸） */
     spawnSkyLightning(x, y, team, damage, blast) {
       if (!this.terrain) return;
       const R = Math.max(120, blast || 160);
@@ -258,6 +262,13 @@ export function mountCultivation(StoneWars) {
           this.rings.push({ x: b.tx, y: b.ty, r: 6, max: b.radius * 1.6, t: 0, life: 0.22, color: "rgba(255,248,200,.8)" });
           this.spawnParticles(b.tx, b.ty - 4, b.main ? 22 : 10, "#fff8c8", "spark");
           this._damageUnitsInRadius(b.tx, b.ty, b.radius, b.damage * (b.main ? 1 : 0.42), b.team, {});
+          // 雷霆对地形的破坏小于爆炸：主雷 2 次、周边小雷 1 次耐久伤害
+          const tR = b.main ? Math.max(28, b.radius * 0.34) : Math.max(11, b.radius * 0.26);
+          const tRes = this.terrain.damage(b.tx, b.ty + 2, tR, b.main ? 2 : 1);
+          if (tRes.hit) {
+            this.terrainDirty = true;
+            this.spawnParticles(b.tx, b.ty, tRes.broken ? 12 : 6, this.theme.dirt[1], "dirt");
+          }
           this.shake = Math.max(this.shake, b.main ? 10 : 5);
           if (b.main) {
             this.screenFlash = Math.max(this.screenFlash, 0.36);
@@ -383,6 +394,12 @@ export function mountCultivation(StoneWars) {
             this.spawnParticles(s.x, s.gy, 26, "#ff6a9a", "spark");
             this.spawnParticles(s.x, s.gy, 12, "#ffd8e8", "fire");
             this._damageUnitsInRadius(s.x, s.gy, s.blast, s.damage * 1.1, s.team, {});
+            // 巨剑插地：中等耐久伤害（2 次），能劈裂土石但不至于像爆炸一样炸空
+            const tRes = this.terrain.damage(s.x, s.gy, Math.max(26, s.blast * 0.5), 2);
+            if (tRes.hit) {
+              this.terrainDirty = true;
+              this.spawnParticles(s.x, s.gy, tRes.broken ? 18 : 10, this.theme.dirt[1], "dirt");
+            }
             this.shake = Math.max(this.shake, 12);
             this.screenFlash = Math.max(this.screenFlash, 0.25);
             this.flashColor = "#ff6a9a";
@@ -395,6 +412,12 @@ export function mountCultivation(StoneWars) {
           this.rings.push({ x: s.x, y: s.y, r: 4, max: s.blast * 0.8, t: 0, life: 0.25, color: "rgba(255,106,154,.6)" });
           this.spawnParticles(s.x, s.y, 8, "#ff6a9a", "spark");
           this._damageUnitsInRadius(s.x, s.y + 10, s.blast * 0.55, s.damage * 0.55, s.team, {});
+          // 小剑落点：轻微耐久伤害（1 次），只在石面上留下裂痕
+          const tRes = this.terrain.damage(s.x, s.y + 6, 12, 1);
+          if (tRes.hit) {
+            this.terrainDirty = true;
+            this.spawnParticles(s.x, s.y + 6, 4, this.theme.dirt[1], "dirt");
+          }
         }
       }
     },

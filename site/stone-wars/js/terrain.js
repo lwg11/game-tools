@@ -359,10 +359,17 @@ export class Terrain {
     return false;
   }
 
-  /** 爆炸挖洞，返回实际影响的像素半径。power 决定摧毁次数（威力越大，摧毁越快） */
-  carve(cx, cy, radius, power = radius) {
+  /**
+   * 对圆形范围内的瓦片造成固定次数耐久伤害（技能用）。
+   * 与爆炸的区别：破坏力由调用方明确指定，不随爆炸威力放大，
+   * 因此天雷/剑阵只会让土石「轻微碎裂 → 严重碎裂 → 崩塌」，不会像爆炸那样一次炸空。
+   * 返回 { hit, broken }：受损瓦片数 / 本次被摧毁的瓦片数。
+   */
+  damage(cx, cy, radius, hits = 1) {
+    if (hits <= 0) return { hit: 0, broken: 0 };
     const r2 = radius * radius;
-    const hits = damageToHits(power);
+    let hit = 0;
+    let broken = 0;
     const c0 = Math.floor((cx - radius) / this.tile);
     const c1 = Math.floor((cx + radius) / this.tile);
     const r0 = Math.floor((cy - radius) / this.tile);
@@ -376,19 +383,25 @@ export class Terrain {
         const edge = 0.82 + hash2(c, r, this.level.seed || 1) * 0.36;
         const idx = this.idx(c, r);
         const v = this.grid[idx];
-        if (v === 0) continue;
-        // 不可破坏材质（5=玄铁岩, 6=基岩）
-        if (v === 5 || v === 6) continue;
+        // 空气与不可破坏材质（5=玄铁岩, 6=基岩）跳过
+        if (v === 0 || v === 5 || v === 6) continue;
         if (dx * dx + dy * dy <= r2 * edge) {
-          // 材质耐久递减：威力越大，一次扣减越多
           this.hp[idx] = Math.max(0, this.hp[idx] - hits);
+          hit++;
           if (this.hp[idx] <= 0) {
             this.grid[idx] = 0;
             this.hp[idx] = 0;
+            broken++;
           }
         }
       }
     }
+    return { hit, broken };
+  }
+
+  /** 爆炸挖洞。power 决定摧毁次数（威力越大，摧毁越快） */
+  carve(cx, cy, radius, power = radius) {
+    return this.damage(cx, cy, radius, damageToHits(power));
   }
 
   // ------------------------------------------------------------ 关卡地形
@@ -885,13 +898,23 @@ export class Terrain {
           ctx.fillStyle = "rgba(0,0,0,.14)";
           ctx.fillRect(x + tile - 2, y, 2, tile);
         }
-        // 损伤裂纹：耐久低于最大值时显示裂纹，耐久越低裂纹越密
+        // 损伤裂纹：按剩余耐久分档显示「轻微碎裂 / 明显碎裂 / 严重碎裂」
         const maxHp = MAT_HP[tileValue] ?? 1;
         if (maxHp !== Infinity && this.hp[idx] < maxHp && this.hp[idx] > 0) {
           const dmgRatio = 1 - this.hp[idx] / maxHp;
-          const cracks = Math.ceil(dmgRatio * 3);
-          ctx.strokeStyle = `rgba(10,8,6,${0.3 + dmgRatio * 0.4})`;
-          ctx.lineWidth = 1;
+          const mild = dmgRatio < 0.34;
+          const severe = dmgRatio >= 0.66;
+          const cracks = mild ? 1 : severe ? 4 : 2;
+          if (severe) {
+            // 严重碎裂：整体压暗并出现崩角碎屑
+            ctx.fillStyle = "rgba(0,0,0,.22)";
+            ctx.fillRect(x, y, tile, tile);
+            ctx.fillStyle = "rgba(255,255,255,.1)";
+            ctx.fillRect(x + 2, y + 3, 3, 2);
+            ctx.fillRect(x + tile - 6, y + tile - 5, 4, 2);
+          }
+          ctx.strokeStyle = `rgba(10,8,6,${0.28 + dmgRatio * 0.5})`;
+          ctx.lineWidth = mild ? 0.8 : 1;
           for (let ci = 0; ci < cracks; ci++) {
             const cn = hash2(c + ci * 7, r + ci * 13, this.level.seed || 1);
             ctx.beginPath();
