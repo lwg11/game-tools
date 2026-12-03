@@ -316,8 +316,8 @@ export class BattleCore {
     return { ok: true };
   }
 
-  /** 切换出战族人（回合制自由切换；实时模式 3 秒冷却） */
-  switchUnit(team) {
+  /** 切换出战族人（回合制自由切换；实时模式 3 秒冷却）。targetIndex 可指定族人 */
+  switchUnit(team, targetIndex) {
     if (this.result) return { ok: false, error: "对局已结束" };
     if (this.mode === "turn" && (this.phase !== "aim" || team !== this.turnTeam)) {
       return { ok: false, error: "还没轮到你" };
@@ -327,6 +327,18 @@ export class BattleCore {
       return { ok: false, error: "切换冷却中" };
     }
     const cur = this.activeUnit(team);
+    const want = Number(targetIndex);
+    if (Number.isInteger(want) && want >= 0 && want < this.unitCount) {
+      if (want === this.active[team]) return { ok: true, index: want, from: cur ? cur.index : -1 };
+      const target = this.unitAt(team, want);
+      if (target && target.alive) {
+        this.active[team] = want;
+        if (this.mode === "realtime") this.switchCd[team] = PVP_SWITCH_COOLDOWN;
+        this.effects.push({ type: "switch", team, index: want, x: round1(target.x), y: round1(target.y) });
+        return { ok: true, index: want, from: cur ? cur.index : -1 };
+      }
+      return { ok: false, error: "该族人无法出战" };
+    }
     for (let k = 1; k <= this.unitCount; k++) {
       const idx = ((this.active[team] + k) % this.unitCount);
       const u = this.unitAt(team, idx);

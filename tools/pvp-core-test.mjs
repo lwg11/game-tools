@@ -132,6 +132,8 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("冷却期间禁止再次切换", sw2.ok === false);
   for (let i = 0; i < 100; i++) core.tick(1 / 30);
   check("切换冷却随时间恢复", core.switchCd[0] === 0);
+  const sw3 = core.switchUnit(0, 2);
+  check("可指定族人切换", sw3.ok && core.active[0] === 2, JSON.stringify(sw3));
 }
 
 // 9. 20 回合上限：血量高者获胜

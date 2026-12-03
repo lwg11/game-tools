@@ -495,6 +495,7 @@ export class PvpBattleView {
     const release = (e) => {
       if (!this.aim.active) return;
       e.preventDefault();
+      const tapWorld = this.aim.startWorld;
       const tap = this.aim.maxDrag < 40;
       const angle = this.aim.angle;
       const power = this.aim.power;
@@ -505,6 +506,11 @@ export class PvpBattleView {
       this.aim.maxDrag = 0;
       document.getElementById("pvpWeaponBar")?.classList.remove("aiming");
       if (tap) {
+        const mate = this._teammateAt(tapWorld);
+        if (mate) {
+          this._requestSwitch(mate.index);
+          return;
+        }
         toast("按住朝射击方向拖远一点，松手发射");
         return;
       }
@@ -546,7 +552,7 @@ export class PvpBattleView {
       if (this._canAct()) this.handlers.jump?.();
     });
     document.getElementById("pvpSwitchBtn").addEventListener("click", () => {
-      if (this._canAct()) this.handlers.switchUnit?.();
+      this._requestSwitch();
     });
     document.getElementById("pvpLeaveBtn").addEventListener("click", () => {
       if (window.confirm("确定退出对局？退出会判负。")) this.handlers.leave?.();
@@ -560,6 +566,8 @@ export class PvpBattleView {
       else if (["d", "arrowright"].includes(e.key.toLowerCase())) this._sendMove(this.flip ? -1 : 1);
       else if (["w", "arrowup", " "].includes(e.key.toLowerCase())) {
         if (this._canAct()) this.handlers.jump?.();
+      } else if (e.key.toLowerCase() === "q") {
+        this._requestSwitch();
       } else {
         const n = Number(e.key);
         if (n >= 1 && n <= 9) {
@@ -593,6 +601,30 @@ export class PvpBattleView {
       return this.state.phase === "aim" && this.state.turnTeam === this.you;
     }
     return this.state.phase === "live";
+  }
+
+  /** 切换出战族人：可由按钮、Q 键或点击队友触发；不满足条件时给出提示 */
+  _requestSwitch(index = null) {
+    if (!this.state || this.result) return;
+    if (this.mode === "turn" && (this.state.phase !== "aim" || this.state.turnTeam !== this.you)) {
+      return this._toast("还没轮到你");
+    }
+    if (this.mode === "realtime" && this.state.phase !== "live") return;
+    if (this.mode === "realtime" && (this.state.switchCd?.[this.you] || 0) > 0) {
+      return this._toast("切换冷却中");
+    }
+    this.handlers.switchUnit?.(Number.isInteger(index) ? index : null);
+  }
+
+  /** 画布轻点时查找可切换的队友（与单机一致） */
+  _teammateAt(p) {
+    if (!p || !this.state) return null;
+    const activeIdx = this.state.active?.[this.you] ?? 0;
+    for (const u of this.units.values()) {
+      if (u.team !== this.you || !u.alive || u.index === activeIdx) continue;
+      if (Math.hypot(u.x - p.x, u.y - 30 - p.y) < 60) return u;
+    }
+    return null;
   }
 
   _activeUnit() {

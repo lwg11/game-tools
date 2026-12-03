@@ -9,7 +9,7 @@ import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
 import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_TURN_SECONDS, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
 import { WEAPONS } from "../levels.js";
-import { PvpBattleView } from "./battle.js?v=16";
+import { PvpBattleView } from "./battle.js?v=17";
 
 const PVP_BASE = "/games/api/pvp";
 const ROOM_KEY = "sw_pvp_room";
@@ -981,7 +981,7 @@ function ensureBattle() {
     fire: (weapon, angle, power) => wsSend({ t: "battle:fire", weapon, angle, power }),
     input: (move) => wsSend({ t: "battle:input", move }),
     jump: () => wsSend({ t: "battle:jump" }),
-    switchUnit: () => wsSend({ t: "battle:switch" }),
+    switchUnit: (index) => wsSend({ t: "battle:switch", ...(Number.isInteger(index) ? { index } : {}) }),
     leave: () => {
       wsSend({ t: "room:leave" });
       S.ignoreEnd = true;

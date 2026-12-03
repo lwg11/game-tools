@@ -212,6 +212,15 @@ try {
   check("对战地图包含种子", Boolean(startA.map?.seed && startA.map?.era));
   check("对战地图匹配所选时代", startA.map?.era === "cultivation", startA.map?.era);
 
+  // 指定族人切换：index 透传到 BattleCore
+  wsA.send(JSON.stringify({ t: "battle:switch", index: 2 }));
+  let sawSwitch = false;
+  await waitFor(() => {
+    sawSwitch = msgsA.some((m) => m.t === "battle:state" && m.state.active?.[0] === 2);
+    return sawSwitch;
+  }, 8000, 60).catch(() => null);
+  check("联机指定族人切换生效", sawSwitch);
+
   // 回合制权限：B 非当前回合开火应被拒绝
   stage = "回合权限与结算";
   wsB.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0, power: 0.8 }));

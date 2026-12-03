@@ -345,7 +345,7 @@ export class RoomManager {
     }
     if (msg.t === "battle:jump") room.core.jump(player.team);
     else if (msg.t === "battle:fire") result = room.core.fire(player.team, msg);
-    else if (msg.t === "battle:switch") result = room.core.switchUnit(player.team);
+    else if (msg.t === "battle:switch") result = room.core.switchUnit(player.team, msg.index);
     else return;
     if (result && !result.ok) this._err(ws, result.error || "操作无效");
   }
