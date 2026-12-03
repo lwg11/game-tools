@@ -241,6 +241,36 @@ try {
   });
   check("战绩已落库", recordRes.data.records?.[0]?.result === "win");
 
+  // 机器人陪练：房主没有好友时也能开局
+  stage = "机器人陪练";
+  wsA.send(JSON.stringify({
+    t: "room:create", mode: "turn",
+    settings: { era: "stone", mapKey: "", weapons: [], unitCount: 2 },
+  }));
+  const createdBotRoom = await take(
+    msgsA,
+    (m) => m.t === "room:state" && m.room?.code && m.room.code !== code,
+    8000,
+  );
+  check("机器人房间创建成功", Boolean(createdBotRoom.room?.code));
+  wsA.send(JSON.stringify({ t: "room:addbot" }));
+  const botRoom = await take(msgsA, (m) => m.t === "room:state" && m.room.players.some((p) => p.bot), 8000);
+  check("房间可添加机器人", botRoom.room.players.some((p) => p.bot && p.ready), JSON.stringify(botRoom.room.players));
+  wsA.send(JSON.stringify({ t: "room:ready", ready: true }));
+  const botStart = await take(msgsA, (m) => m.t === "battle:start", 12000);
+  check("机器人自动准备并开局", Boolean(botStart.players?.some((p) => p.bot)), JSON.stringify(botStart.players));
+  wsA.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0.1, power: 0.9 }));
+  await waitFor(() => msgsA.some((m) => m.t === "battle:state" && m.state.turnTeam === 1), 20000, 60);
+  check("机器人回合开始", true);
+  const botShot = await take(
+    msgsA,
+    (m) => m.t === "battle:events" && m.events.some((e) => e.type === "shot" && e.team === 1),
+    10000,
+  ).catch(() => null);
+  check("机器人会自动开火", Boolean(botShot), JSON.stringify(botShot));
+  wsA.send(JSON.stringify({ t: "room:leave" }));
+  await take(msgsA, (m) => m.t === "battle:end", 8000).catch(() => null);
+
   // 同账号第二个连接踢掉旧连接
   stage = "同账号互踢";
   const wsA2 = await connect(url, a.cookie);

@@ -11,6 +11,7 @@
  */
 import { randomInt } from "node:crypto";
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
+import { WEAPONS } from "../site/stone-wars/js/levels.js";
 import {
   PVP_ERAS, PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN,
   normalizeRoomSettings, pvpMapsForEra, pvpWeaponPool,
@@ -43,6 +44,7 @@ export class RoomManager {
     this.queues = { turn: [], realtime: [] };
     this.userRoom = new Map();
     this.userQueue = new Map();
+    this.botSeq = 0;
     this.timer = setInterval(() => this._tick(), TICK_MS);
     this.timer.unref?.();
   }
@@ -103,7 +105,12 @@ export class RoomManager {
       return this.resume(ws, code);
     }
     if (room.status !== "waiting") return this._err(ws, "对局已经开始");
-    if (room.players.length >= 2) return this._err(ws, "房间已满");
+    // 好友进房时自动替换机器人陪练
+    if (room.players.length >= 2) {
+      const bot = room.players.find((p) => p.isBot);
+      if (!bot) return this._err(ws, "房间已满");
+      this._removePlayer(room, bot);
+    }
     this.leaveQueue(ws);
     const player = this._makePlayer(ws, 1);
     room.players.push(player);
@@ -111,6 +118,31 @@ export class RoomManager {
     this.userRoom.set(ws.user.id, room);
     this.deps.onStatus(ws.user.id, "room");
     this._broadcastRoom(room);
+  }
+
+  /** 房主添加机器人陪练：没有好友时也能立即开局（友谊赛、不计分） */
+  addBot(ws) {
+    const room = this.userRoom.get(ws.user.id);
+    if (!room) return this._err(ws, "你不在房间中");
+    if (room.status !== "waiting") return this._err(ws, "对局开始后不能添加机器人");
+    if (room.hostId !== ws.user.id) return this._err(ws, "只有房主可以添加机器人");
+    if (room.players.some((p) => p.isBot)) return this._err(ws, "房间里已经有机器人了");
+    if (room.players.length >= 2) return this._err(ws, "房间已满");
+    const bot = {
+      userId: -++this.botSeq,
+      name: "陪练机器人",
+      rating: 1000,
+      team: room.players[0]?.team === 0 ? 1 : 0,
+      ready: true,
+      connected: true,
+      ws: null,
+      disconnectTimer: null,
+      isBot: true,
+    };
+    room.players.push(bot);
+    room.lastAt = Date.now();
+    this._broadcastRoom(room);
+    if (room.players.every((p) => p.ready)) this._startCountdown(room);
   }
 
   leaveRoom(ws) {
@@ -125,7 +157,8 @@ export class RoomManager {
       return;
     }
     this._removePlayer(room, player);
-    if (!room.players.length) {
+    if (!room.players.length || room.players.every((p) => p.isBot)) {
+      for (const p of room.players) this._removePlayer(room, p);
       this._closeRoom(room, "房间已解散");
       return;
     }
@@ -165,6 +198,9 @@ export class RoomManager {
     const room = this.userRoom.get(ws.user.id);
     if (!room || room.status !== "over") return this._err(ws, "当前无法再来一局");
     room.rematch.add(ws.user.id);
+    // 机器人自动同意再来一局
+    const bot = room.players.find((p) => p.isBot);
+    if (bot) room.rematch.add(bot.userId);
     if (room.players.length === 2 && room.players.every((p) => room.rematch.has(p.userId))) {
       room.rematch.clear();
       for (const p of room.players) p.ready = true;
@@ -250,6 +286,88 @@ export class RoomManager {
     if (result && !result.ok) this._err(ws, result.error || "操作无效");
   }
 
+  /** 机器人陪练：轮到自己时朝随机敌人做一次弹道瞄准并开火 */
+  _botStep(room) {
+    const core = room.core;
+    if (!core || core.result) return;
+    const bot = room.players.find((p) => p.isBot);
+    if (!bot) return;
+    const now = Date.now();
+    if (room.mode === "turn") {
+      if (core.phase !== "aim" || core.turnTeam !== bot.team) return;
+      if (room.botTurn !== core.turnNo) {
+        room.botTurn = core.turnNo;
+        room.botAt = now + 900 + Math.random() * 900;
+        room.botMoveUntil = 0;
+      }
+      if (now < room.botAt) return;
+    } else if (now < (room.botAt || 0)) {
+      return;
+    }
+    const u = core.activeUnit(bot.team);
+    if (!u || !u.alive) return;
+    const targets = core.units.filter((x) => x.team !== bot.team && x.alive);
+    if (!targets.length) return;
+    let target = targets[Math.floor(Math.random() * targets.length)];
+    const dx = target.x - u.x;
+    const dist = Math.abs(dx);
+    // 回合制先向对手方向推进一段，避免远距离武器打不到
+    if (room.mode === "turn" && dist > 620 && core.moveBudget > 10) {
+      if (!room.botMoveUntil) {
+        room.botMoveUntil = now + 650 + Math.random() * 450;
+        core.setInput(bot.team, Math.sign(dx) || 1);
+        return;
+      }
+      if (now < room.botMoveUntil) return;
+      core.setInput(bot.team, 0);
+      room.botMoveUntil = 0;
+      target = targets[Math.floor(Math.random() * targets.length)];
+    }
+    const ids = core.weaponPool.filter((id) => {
+      if ((u.ammo[id] || 0) <= 0) return false;
+      if (room.mode === "turn" && core.turnCooldownLeft(u, id) > 0) return false;
+      if (room.mode === "realtime" && (u.cooldown[id] || 0) > 0) return false;
+      return true;
+    });
+    if (!ids.length) return;
+    const hurt = u.hp < u.maxHp * 0.62;
+    const buff = hurt ? ids.find((id) => WEAPONS[id]?.kind === "buff") : null;
+    let id = buff;
+    if (!id) {
+      const rangeOf = (wid) => {
+        const w = WEAPONS[wid] || {};
+        const g = Number.isFinite(w.gravity) ? w.gravity : 900;
+        return g > 0 ? ((w.speed || 600) ** 2) / g : Infinity;
+      };
+      const reach = ids.filter((wid) => WEAPONS[wid]?.kind !== "buff" && rangeOf(wid) >= dist * 0.7);
+      const pool = reach.length ? reach : ids.filter((wid) => WEAPONS[wid]?.kind !== "buff");
+      if (!pool.length) id = ids[0];
+      else id = pool[Math.floor(Math.random() * pool.length)];
+    }
+    const weapon = WEAPONS[id] || { speed: 900, gravity: 900 };
+    let angle = 0;
+    let power = 0.7;
+    if (weapon.kind !== "buff") {
+      const ox = u.x;
+      const oy = u.y - 44;
+      const tx = target.x;
+      const ty = target.y - 30;
+      const g = Number.isFinite(weapon.gravity) ? weapon.gravity : 900;
+      const d = Math.hypot(tx - ox, ty - oy);
+      const speedRef = Math.max(160, weapon.speed || 600);
+      const T = Math.max(0.45, Math.min(2.2, d / (speedRef * 0.72)));
+      const vx = (tx - ox) / T;
+      const vy = (ty - oy - 0.5 * g * T * T) / T;
+      angle = Math.atan2(vy, vx) + (Math.random() - 0.5) * 0.07;
+      power = (Math.hypot(vx, vy) / speedRef - 0.5) * 2 + (Math.random() - 0.5) * 0.06;
+      power = Math.max(0.08, Math.min(1, power));
+    }
+    const res = core.fire(bot.team, { weapon: id, angle, power });
+    if (res.ok) {
+      room.botAt = Date.now() + (room.mode === "turn" ? 600 : 800 + Math.random() * 900);
+    }
+  }
+
   // ------------------------------------------------------------ 断线
   onDisconnect(ws) {
     const entry = this.userQueue.get(ws.user.id);
@@ -276,7 +394,8 @@ export class RoomManager {
     }
     // 未开局：直接移除；房主离开则转移
     this._removePlayer(room, player);
-    if (!room.players.length) {
+    if (!room.players.length || room.players.every((p) => p.isBot)) {
+      for (const p of room.players) this._removePlayer(room, p);
       this._closeRoom(room, "房间已解散");
       return;
     }
@@ -453,10 +572,12 @@ export class RoomManager {
     room.status = "playing";
     room.startedAt = Date.now();
     room.tickNo = 0;
+    room.botAt = 0;
+    room.botTurn = -1;
     room.rematch.clear();
     for (const p of room.players) {
       p.ready = true;
-      this.deps.onStatus(p.userId, "battle");
+      if (!p.isBot) this.deps.onStatus(p.userId, "battle");
     }
     for (const p of room.players) {
       this._send(p.ws, {
@@ -488,6 +609,7 @@ export class RoomManager {
       if (room.status === "playing" && room.core) {
         room.core.tick(TICK_MS / 1000);
         room.tickNo += 1;
+        this._botStep(room);
         const events = room.core.takeEffects();
         if (events.length) {
           for (const p of room.players) {
@@ -516,7 +638,7 @@ export class RoomManager {
         clearTimeout(p.disconnectTimer);
         p.disconnectTimer = null;
       }
-      this.deps.onStatus(p.userId, "room");
+      if (!p.isBot) this.deps.onStatus(p.userId, "room");
     }
     const coreResult = room.core.result;
     const payload = {
@@ -587,7 +709,7 @@ export class RoomManager {
   _players(room) {
     return room.players.map((p) => ({
       id: p.userId, name: p.name, rating: p.rating, team: p.team,
-      ready: p.ready, connected: p.connected,
+      ready: p.ready, connected: p.connected, bot: Boolean(p.isBot),
     }));
   }
 
