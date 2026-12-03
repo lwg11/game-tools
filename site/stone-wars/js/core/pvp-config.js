@@ -158,6 +158,7 @@ export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {
   // 回合限时：0 = 不限时，其余一律回到默认 30 秒
   const turnSeconds = Number(input.turnSeconds) === 0 ? 0 : PVP_TURN_SECONDS;
   const noCooldown = input.noCooldown === true || input.noCooldown === "true";
+  const infiniteAmmo = input.infiniteAmmo === true || input.infiniteAmmo === "true";
   return {
     ok: true,
     settings: {
@@ -167,6 +168,7 @@ export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {
       unitCount,
       turnSeconds,
       noCooldown,
+      infiniteAmmo,
     },
   };
 }

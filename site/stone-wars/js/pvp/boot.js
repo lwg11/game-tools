@@ -593,6 +593,12 @@ function renderRoomSettings(room) {
     settings.noCooldown ? "1" : "0",
     !editable,
   );
+  renderDd(
+    "pvpSetAmmo",
+    [{ value: "0", label: "正常" }, { value: "1", label: "无限" }],
+    settings.infiniteAmmo ? "1" : "0",
+    !editable,
+  );
   $("pvpSetHint").textContent = editable
     ? "房主可调整时代、场景、武器、族人数与回合限时（最多 5 名）。"
     : "房主设置（只读）：开战后按此配置生成场景与武器栏。";
@@ -608,6 +614,7 @@ function collectRoomSettings() {
     unitCount: Number($("pvpSetUnits").textContent) || 3,
     turnSeconds: Number($("pvpSetTimer").dataset.value) === 0 ? 0 : PVP_TURN_SECONDS,
     noCooldown: $("pvpSetCooldown").dataset.value === "1",
+    infiniteAmmo: $("pvpSetAmmo").dataset.value === "1",
   };
 }
 
@@ -941,7 +948,7 @@ function bindUi() {
       wsSend({
         t: "room:create",
         mode: btn.dataset.createRoom,
-        settings: { era, mapKey: "", weapons: [], unitCount: 3, turnSeconds: PVP_TURN_SECONDS, noCooldown: false },
+        settings: { era, mapKey: "", weapons: [], unitCount: 3, turnSeconds: PVP_TURN_SECONDS, noCooldown: false, infiniteAmmo: false },
       });
     });
   });

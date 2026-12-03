@@ -470,6 +470,7 @@ export class RoomManager {
       unitCount: 3,
       turnSeconds: PVP_TURN_SECONDS,
       noCooldown: false,
+      infiniteAmmo: false,
     };
     room.hostId = a.userId;
     for (const [entry, team] of [[a, 0], [b, 1]]) {
@@ -583,6 +584,7 @@ export class RoomManager {
       unitCount: Math.max(1, Math.min(5, Math.round(Number(settings.unitCount) || 3))),
       turnSeconds: Number(settings.turnSeconds) === 0 ? 0 : PVP_TURN_SECONDS,
       noCooldown: settings.noCooldown === true || settings.noCooldown === "true",
+      infiniteAmmo: settings.infiniteAmmo === true || settings.infiniteAmmo === "true",
     };
     room.era = finalSettings.era;
     room.settings = finalSettings;

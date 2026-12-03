@@ -245,7 +245,7 @@ try {
   stage = "机器人陪练";
   wsA.send(JSON.stringify({
     t: "room:create", mode: "turn",
-    settings: { era: "stone", mapKey: "", weapons: [], unitCount: 2 },
+    settings: { era: "stone", mapKey: "", weapons: [], unitCount: 2, infiniteAmmo: true },
   }));
   const createdBotRoom = await take(
     msgsA,
@@ -253,6 +253,7 @@ try {
     8000,
   );
   check("机器人房间创建成功", Boolean(createdBotRoom.room?.code));
+  check("无限弹药设置已同步到房间", createdBotRoom.room.settings?.infiniteAmmo === true, JSON.stringify(createdBotRoom.room.settings));
   wsA.send(JSON.stringify({ t: "room:addbot" }));
   const botRoom = await take(msgsA, (m) => m.t === "room:state" && m.room.players.some((p) => p.bot), 8000);
   check("房间可添加机器人", botRoom.room.players.some((p) => p.bot && p.ready), JSON.stringify(botRoom.room.players));
@@ -268,6 +269,7 @@ try {
   wsA.send(JSON.stringify({ t: "room:ready", ready: true }));
   const botStart = await take(msgsA, (m) => m.t === "battle:start", 12000);
   check("机器人自动准备并开局", Boolean(botStart.players?.some((p) => p.bot)), JSON.stringify(botStart.players));
+  check("无限弹药设置传递到开局", botStart.settings?.infiniteAmmo === true, JSON.stringify(botStart.settings));
   wsA.send(JSON.stringify({ t: "battle:fire", weapon: "spear", angle: 0.1, power: 0.9 }));
   await waitFor(() => msgsA.some((m) => m.t === "battle:state" && m.state.turnTeam === 1), 20000, 60);
   check("机器人回合开始", true);

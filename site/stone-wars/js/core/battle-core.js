@@ -50,6 +50,7 @@ export class BattleCore {
       mapKey: settings.mapKey || map.key,
       turnSeconds: settings.turnSeconds === 0 ? 0 : PVP_TURN_SECONDS,
       noCooldown: Boolean(settings.noCooldown),
+      infiniteAmmo: Boolean(settings.infiniteAmmo),
     };
     this.era = this.settings.era;
     this.weaponPool = [...this.settings.weapons];
@@ -83,6 +84,7 @@ export class BattleCore {
     this.moveBudget = PVP_MAX_MOVE;
     this.turnSeconds = this.settings.turnSeconds;
     this.noCooldown = this.settings.noCooldown;
+    this.infiniteAmmo = this.settings.infiniteAmmo;
     this.turnLeft = this.mode === "turn" ? this.turnSeconds : PVP_REALTIME_SECONDS;
     this.time = 0;
     this.battleTime = 0;
@@ -232,7 +234,7 @@ export class BattleCore {
     const id = String(opts.weapon || "");
     const weapon = WEAPONS[id];
     if (!weapon || !this.weaponPool.includes(id)) return { ok: false, error: "该武器不在本局武器栏" };
-    if ((u.ammo[id] || 0) <= 0) return { ok: false, error: "弹药已耗尽" };
+    if (!this.infiniteAmmo && (u.ammo[id] || 0) <= 0) return { ok: false, error: "弹药已耗尽" };
     if (this.mode === "turn" && u.fired) return { ok: false, error: "本回合已经出手" };
     if (this.mode === "realtime" && !this.noCooldown && (u.cooldown[id] || 0) > 0) return { ok: false, error: "武器冷却中" };
     if (this.mode === "turn" && !this.noCooldown && weapon.turnCooldown && this.turnCooldownLeft(u, id) > 0) {
@@ -244,7 +246,7 @@ export class BattleCore {
     angle = clamp(angle, -Math.PI, Math.PI);
     power = clamp(power, 0.05, 1);
 
-    u.ammo[id] -= 1;
+    if (!this.infiniteAmmo) u.ammo[id] -= 1;
     u.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.turnSkips[team] = 0;
     this.inputs[team].move = 0;

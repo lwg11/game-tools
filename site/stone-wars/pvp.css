@@ -298,7 +298,9 @@ body.pvp-in-battle { overflow: hidden; }
 .pvp-set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pvp-set-row label { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); flex: 1; min-width: 140px; }
 .pvp-set-row label .input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font-size: 12px; }
-.pvp-set-row-dd { align-items: center; gap: 8px; }
+.pvp-set-row-dd { align-items: center; gap: 8px; flex-wrap: nowrap; }
+.pvp-set-field { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; }
+.pvp-set-field .pvp-dd { flex: 1 1 auto; }
 .pvp-set-row-dd .pvp-set-label { min-width: auto; }
 .pvp-dd { position: relative; flex: 0 1 118px; min-width: 0; }
 .pvp-dd-grow { flex: 1 1 140px; }
@@ -348,6 +350,7 @@ body.pvp-in-battle { overflow: hidden; }
   user-select: none;
 }
 .pvp-weapon-chip input { display: none; }
+.pvp-set-row .pvp-weapon-chip { flex: 0 0 auto; min-width: 0; }
 .pvp-weapon-chip.on {
   color: var(--text); border-color: rgba(255,210,126,.55);
   background: rgba(255,210,126,.12); box-shadow: 0 0 0 1px rgba(255,210,126,.12) inset;
@@ -363,6 +366,54 @@ body.pvp-in-battle { overflow: hidden; }
 }
 .pvp-addbot { width: 100%; margin: 0 0 12px; min-height: 38px; }
 .pvp-invite-hint { margin: -2px 0 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+/* 房间弹窗：移动端紧凑布局（设置项两列、收起次要说明） */
+@media (max-width: 640px) {
+  .pvp-modal { padding: 10px; }
+  .pvp-modal-card {
+    width: 100%; padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+    border-radius: 18px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px);
+  }
+  .pvp-modal-head h2 { font-size: 20px; }
+  .pvp-x { width: 32px; height: 32px; border-radius: 9px; }
+  .pvp-room-players { gap: 6px; margin: 10px 0 8px; }
+  .pvp-room-player { padding: 8px 11px; border-radius: 11px; }
+  .pvp-room-player b { font-size: 13px; }
+  .pvp-room-player span { font-size: 11px; }
+  .pvp-room-hint { font-size: 11px; line-height: 1.5; margin-bottom: 9px; }
+  .pvp-room-settings {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px; padding: 8px; margin: 8px 0 6px; border-radius: 12px;
+  }
+  .pvp-set-row {
+    flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px;
+    padding: 7px 8px; border-radius: 9px;
+    background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .pvp-set-row-dd, .pvp-set-weapons { grid-column: 1 / -1; }
+  .pvp-set-row-dd { flex-direction: row; align-items: center; gap: 8px; }
+  .pvp-set-field { flex: 1 1 0; min-width: 0; gap: 6px; }
+  .pvp-set-label { min-width: 0; font-size: 11px; }
+  .pvp-set-row-dd .pvp-set-label { flex: 0 0 auto; }
+  .pvp-set-row .pvp-dd { flex: 1 1 auto; width: 100%; }
+  .pvp-dd-btn { height: 32px; padding: 0 9px; font-size: 11.5px; }
+  .pvp-stepper { justify-content: space-between; }
+  .pvp-stepper b { flex: 1; }
+  .pvp-stepper .btn { height: 30px; width: 30px; }
+  .pvp-set-limit, .pvp-set-hint { display: none; }
+  .pvp-set-weapons .pvp-set-label { padding-top: 0; }
+  .pvp-set-weapon-list {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  }
+  .pvp-weapon-chip { flex: 0 0 auto; padding: 4px 9px; }
+  .pvp-addbot { margin-bottom: 9px; }
+  .pvp-room-btns { gap: 8px; }
+  .pvp-room-btns .btn { min-height: 42px; }
+  .pvp-invite-row { margin-top: 9px; gap: 6px; }
+  .pvp-invite-row .input, .pvp-invite-row .btn { min-height: 38px; }
+  .pvp-invite-hint { font-size: 10.5px; }
+}
 
 /* ---------------- 重连状态 ---------------- */
 .pvp-reconnect {

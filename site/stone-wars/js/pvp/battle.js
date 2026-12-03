@@ -133,6 +133,7 @@ export class PvpBattleView {
     this.theme = THEMES[this.map.theme] || THEMES.day;
     const settings = data.settings || data.room?.settings || this.room?.settings || {};
     this.eraId = settings.era && ERAS[settings.era] ? settings.era : this.map.era;
+    this.infiniteAmmo = Boolean(settings.infiniteAmmo);
     this.unitCount = clamp(Math.round(Number(settings.unitCount) || 3), 1, 5);
     this.weaponPool = (Array.isArray(settings.weapons) && settings.weapons.length
       ? settings.weapons
@@ -660,10 +661,10 @@ export class PvpBattleView {
       const cd = su?.cooldown?.[id] || 0;
       const lock = Math.max(0, (su?.turnLock?.[id] || 0) - (s?.turnNo || 1));
       if (ammoEl) {
-        ammoEl.textContent = lock > 0 ? `${lock}回合` : cd > 0 ? `${Math.ceil(cd)}s` : (ammo >= 9999 ? "∞" : `×${ammo}`);
+        ammoEl.textContent = lock > 0 ? `${lock}回合` : cd > 0 ? `${Math.ceil(cd)}s` : (this.infiniteAmmo || ammo >= 9999 ? "∞" : `×${ammo}`);
       }
       card.classList.toggle("selected", id === this.selectedWeapon);
-      card.classList.toggle("empty", (ammo <= 0 && ammo < 9999) || cd > 0 || lock > 0);
+      card.classList.toggle("empty", (!this.infiniteAmmo && ammo <= 0 && ammo < 9999) || cd > 0 || lock > 0);
       if (coolEl) coolEl.style.display = cd > 0 || lock > 0 ? "block" : "none";
     });
     const icon = document.getElementById("pvpWtIcon");
@@ -671,7 +672,7 @@ export class PvpBattleView {
     const ammoTag = document.getElementById("pvpWtAmmo");
     if (ammoTag) {
       const n = su?.ammo?.[this.selectedWeapon] ?? 0;
-      ammoTag.textContent = su ? (n >= 9999 ? "∞" : String(n)) : "";
+      ammoTag.textContent = su ? (this.infiniteAmmo || n >= 9999 ? "∞" : String(n)) : "";
     }
     const info = document.getElementById("pvpWeaponInfo");
     if (info) {

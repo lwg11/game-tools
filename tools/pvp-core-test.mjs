@@ -413,6 +413,43 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("正常房间仍受冷却限制", !blocked.ok, blocked.error || "");
 }
 
+// 21. 房间可开启无限弹药
+{
+  const on = normalizeRoomSettings({ era: "stone", infiniteAmmo: true }, "stone");
+  check("房间可开启无限弹药", on.ok && on.settings.infiniteAmmo === true, JSON.stringify(on.settings));
+  const off = normalizeRoomSettings({ era: "stone" }, "stone");
+  check("无限弹药默认关闭", off.ok && off.settings.infiniteAmmo === false, JSON.stringify(off.settings));
+
+  const map = PVP_MAPS.find((m) => m.era === "stone");
+  const make = (extra = {}) => new BattleCore({
+    mode: "turn", map, seed: 51, names: ["甲", "乙"],
+    settings: { era: "stone", weapons: ["spear", "boulder"], unitCount: 2, ...extra },
+  });
+
+  const inf = make({ infiniteAmmo: true });
+  const iu = inf.activeUnit(0);
+  const iBefore = iu.ammo.boulder;
+  const iShot = inf.fire(0, { weapon: "boulder", angle: 0.3, power: 0.6 });
+  check("无限弹药可正常开火", iShot.ok, JSON.stringify(iShot));
+  check("无限弹药开火后弹药不减", iu.ammo.boulder === iBefore, String(iu.ammo.boulder));
+
+  const infEmpty = make({ infiniteAmmo: true });
+  infEmpty.activeUnit(0).ammo.boulder = 0;
+  const iEmpty = infEmpty.fire(0, { weapon: "boulder", angle: 0.3, power: 0.6 });
+  check("无限弹药耗尽仍可开火", iEmpty.ok, JSON.stringify(iEmpty));
+
+  const normal = make();
+  const nu = normal.activeUnit(0);
+  const nBefore = nu.ammo.boulder;
+  normal.fire(0, { weapon: "boulder", angle: 0.3, power: 0.6 });
+  check("正常房间开火消耗弹药", nu.ammo.boulder === nBefore - 1, String(nu.ammo.boulder));
+
+  const normalEmpty = make();
+  normalEmpty.activeUnit(0).ammo.boulder = 0;
+  const blocked = normalEmpty.fire(0, { weapon: "boulder", angle: 0.3, power: 0.6 });
+  check("正常房间弹药耗尽被拦截", !blocked.ok, blocked.error || "");
+}
+
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);
 if (failures.length) {
   for (const f of failures) console.error(" ✗ " + f);
