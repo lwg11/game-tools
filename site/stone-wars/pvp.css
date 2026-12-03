@@ -9,6 +9,8 @@
   overflow-x: hidden;
 }
 .pvp-body [hidden] { display: none !important; }
+/* 弹窗打开时锁定背景滚动 */
+body.pvp-modal-open { overflow: hidden; }
 
 .pvp-boot {
   position: fixed; inset: 0; display: grid; place-items: center;
@@ -205,11 +207,17 @@
 .pvp-modal {
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 18px;
   background: rgba(4, 6, 10, 0.72); backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
 }
 .pvp-modal-card {
   width: min(460px, 100%); padding: 22px; border-radius: 24px;
   border: 1px solid var(--line-strong); background: linear-gradient(160deg, #1b1f27, #12151b);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .pvp-modal-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .pvp-modal-head h2 { font-size: 24px; margin-top: 4px; letter-spacing: 0.08em; }
@@ -312,7 +320,7 @@ body.pvp-in-battle { overflow: hidden; }
   padding: 5px; border-radius: 12px; border: 1px solid rgba(255, 177, 92, 0.38);
   background: linear-gradient(160deg, #221d16, #14161c 70%);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
-  max-height: 208px; overflow-y: auto;
+  max-height: 208px; overflow-y: auto; overscroll-behavior: contain;
 }
 .pvp-dd-menu[hidden] { display: none; }
 .pvp-dd-opt {

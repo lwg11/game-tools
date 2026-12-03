@@ -214,12 +214,16 @@ img { display: block; max-width: 100%; }
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.2s ease, visibility 0.2s;
+  overscroll-behavior: contain;
 }
 .modal-mask.open { opacity: 1; visibility: visible; }
+/* 弹窗打开时锁定背景滚动，避免滚轮/触摸穿透到页面 */
+body:has(.modal-mask.open) { overflow: hidden; }
 .modal {
   width: min(420px, 100%);
   max-height: min(88vh, 680px);
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-l);
   background: linear-gradient(180deg, #1b202a, #12161d 70%);

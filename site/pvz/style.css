@@ -349,6 +349,7 @@ body.normal-mode #gmCheat { display: none; }
   width: min(560px, 100%);
   max-height: min(88vh, 680px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 3px solid #7b5a2e;
   border-radius: 24px;
   background: linear-gradient(180deg, #fffdf2, #f4eacd 82%);

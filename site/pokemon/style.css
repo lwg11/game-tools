@@ -334,6 +334,7 @@ html[data-device="desktop"] .joystick { display: none; }
 /* 委托面板 */
 .quest-card {
   width: min(760px, 100%); max-height: min(92vh, 800px); overflow: auto;
+  overscroll-behavior: contain;
   border: 3px solid #8a6a3e; border-radius: 24px;
   background: linear-gradient(180deg, #fffdf4, #f4e9cf 82%);
   box-shadow: 0 28px 70px rgba(10, 20, 40, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.95);
@@ -467,7 +468,7 @@ html[data-device="desktop"] .joystick { display: none; }
 .result-actions .btn { flex: 1; min-width: 0; font-size: 12.5px; }
 
 /* ---------------- 队伍 / 图鉴 / 商店 ---------------- */
-.team-card { width: min(880px, 100%); max-height: min(92vh, 780px); overflow: auto; }
+.team-card { width: min(880px, 100%); max-height: min(92vh, 780px); overflow: auto; overscroll-behavior: contain; }
 .team-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .team-head h2 { font-size: 22px; font-weight: 900; margin-top: 6px; }
 .team-tabs {

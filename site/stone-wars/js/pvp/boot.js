@@ -1028,8 +1028,28 @@ function bindUi() {
 }
 
 // ---------------------------------------------------------------- 启动
+/** 弹窗打开时锁定背景滚动（不支持 :has 的浏览器也能生效） */
+function watchModalLock() {
+  const sync = () => {
+    const open = ["pvpRoomModal", "pvpResult"].some((id) => {
+      const el = $(id);
+      return el && !el.hidden;
+    });
+    document.body.classList.toggle("pvp-modal-open", open);
+  };
+  if (typeof MutationObserver === "function") {
+    const mo = new MutationObserver(sync);
+    ["pvpRoomModal", "pvpResult"].forEach((id) => {
+      const el = $(id);
+      if (el) mo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+    });
+  }
+  sync();
+}
+
 async function init() {
   bindUi();
+  watchModalLock();
   let user = null;
   try {
     user = await initAccount(document.querySelector("[data-account-chip]"));
