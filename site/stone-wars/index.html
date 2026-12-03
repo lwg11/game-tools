@@ -199,6 +199,19 @@
     </div>
   </section>
 
+  <!-- 无尽模式：继续上次进度 / 重新挑战 -->
+  <section class="screen center-screen" id="endlessResumeScreen">
+    <div class="result-card">
+      <h2>无限模式</h2>
+      <p id="endlessResumeSub">可从上次进度继续，也可从第 1 波重新挑战</p>
+      <div class="result-actions">
+        <button class="btn primary" id="endlessContinueBtn" type="button">继续挑战</button>
+        <button class="btn" id="endlessRestartBtn" type="button">重新挑战</button>
+        <button class="btn ghost" id="endlessResumeBackBtn" type="button">返回</button>
+      </div>
+    </div>
+  </section>
+
   <!-- 结算 -->
   <section class="screen center-screen" id="resultScreen">
     <div class="result-card">
@@ -221,6 +234,6 @@
     </div>
   </section>
 
-  <script type="module" src="./js/game.js?v=7"></script>
+  <script type="module" src="./js/game.js?v=8"></script>
 </body>
 </html>

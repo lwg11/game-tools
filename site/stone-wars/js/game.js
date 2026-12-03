@@ -185,7 +185,15 @@ class StoneWars {
     });
     $("levelGrid").addEventListener("click", (e) => {
       const card = e.target.closest("[data-level]");
-      if (card && !card.classList.contains("locked")) this.startLevel(Number(card.dataset.level));
+      if (!card || card.classList.contains("locked")) return;
+      const id = Number(card.dataset.level);
+      // 无尽模式有历史进度时，先让玩家选择从上次进度继续或重新挑战
+      const best = Number(this.store.state.endlessBest) || 0;
+      if (id === 0 && best > 0) {
+        this._openEndlessResume(best);
+        return;
+      }
+      this.startLevel(id);
     });
     $("nextBtn").addEventListener("click", () => {
       if (!this.level) return;
@@ -199,6 +207,14 @@ class StoneWars {
     });
     $("retryBtn").addEventListener("click", () => { if (this.level) this.startLevel(this.level.id); });
     $("resultLevelsBtn").addEventListener("click", () => this._openLevelScreen());
+    $("endlessContinueBtn").addEventListener("click", () => {
+      const wave = Math.max(1, Number(this._endlessResumeWave) || 1);
+      this.startLevel(0, { wave });
+    });
+    $("endlessRestartBtn").addEventListener("click", () => this.startLevel(0));
+    $("endlessResumeBackBtn").addEventListener("click", () => {
+      document.getElementById("endlessResumeScreen").classList.remove("show");
+    });
     $("rotateTip").addEventListener("click", () => document.getElementById("rotateTip").classList.add("hide"));
     $("switchUnit").addEventListener("click", () => { this.sfx.ensure(); this._cyclePlayer(); });
 
@@ -426,7 +442,25 @@ if (u) u.jump(this._moveDir());
     this.startLevel(id);
   }
 
+  /** 无尽模式入口：有历史进度时先询问「继续挑战」还是「重新挑战」 */
+  _openEndlessResume(bestWave) {
+    this._endlessResumeWave = Math.max(1, Math.floor(Number(bestWave) || 1));
+    document.getElementById("endlessResumeSub").textContent =
+      `可从第 ${this._endlessResumeWave} 波继续，也可从第 1 波重新挑战`;
+    document.getElementById("endlessContinueBtn").textContent =
+      `继续第 ${this._endlessResumeWave} 波`;
+    document.getElementById("endlessResumeScreen").classList.add("show");
+  }
+
   _openLevelScreen() {
+    // 中途退出无尽模式时也记录当前波次，下次进来可从该波继续
+    if (this.level?.endless && this.endlessWave > 0) {
+      const wave = Math.max(1, this.endlessWave);
+      this.endlessBest = Math.max(this.endlessBest, wave);
+      this.store.update((p) => {
+        p.endlessBest = Math.max(Number(p.endlessBest) || 0, wave);
+      });
+    }
     this.paused = true;
     this.phase = "menu";
     this._hideScreens();
@@ -2121,29 +2155,31 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     const par = Number(this.level.par) || 4;
     let stars = 0;
     let newRecord = false;
+    if (isEndless) {
+      // 无尽模式没有「胜利」，失败也要保存本次坚持到的波次，作为下次继续的进度
+      const wave = Math.max(1, this.endlessWave);
+      newRecord = wave > (Number(this.store.state.endlessBest) || 0);
+      this.store.update((p) => {
+        p.endlessBest = Math.max(Number(p.endlessBest) || 0, wave);
+      });
+      this.endlessBest = Math.max(this.endlessBest, wave);
+    } else if (win) {
+      if (alive === totalPlayers && this.turnNo <= par) stars = 3;
+      else if (alive === totalPlayers || this.turnNo <= par) stars = 2;
+      else stars = 1;
+      const prevStars = Number(this.store.state.stars[this.level.id]) || 0;
+      const prevBest = Number(this.store.state.bestTurns[this.level.id]) || 9999;
+      newRecord = stars > prevStars || this.turnNo < prevBest;
+      this.store.update((p) => {
+        const next = Math.min(LEVELS.length, this.level.id + 1);
+        p.unlocked = Math.max(Number(p.unlocked) || 1, next);
+        p.stars[this.level.id] = Math.max(Number(p.stars[this.level.id]) || 0, stars);
+        p.cleared[this.level.id] = true;
+        const best = Number(p.bestTurns[this.level.id]) || 9999;
+        p.bestTurns[this.level.id] = Math.min(best, this.turnNo);
+      });
+    }
     if (win) {
-      if (isEndless) {
-        // 无尽模式不会有「胜利」，只有玩家全灭才结束
-        this.store.update((p) => {
-          p.endlessBest = Math.max(Number(p.endlessBest) || 0, this.endlessWave);
-        });
-        this.endlessBest = Math.max(this.endlessBest, this.endlessWave);
-      } else {
-        if (alive === totalPlayers && this.turnNo <= par) stars = 3;
-        else if (alive === totalPlayers || this.turnNo <= par) stars = 2;
-        else stars = 1;
-        const prevStars = Number(this.store.state.stars[this.level.id]) || 0;
-        const prevBest = Number(this.store.state.bestTurns[this.level.id]) || 9999;
-        newRecord = stars > prevStars || this.turnNo < prevBest;
-        this.store.update((p) => {
-          const next = Math.min(LEVELS.length, this.level.id + 1);
-          p.unlocked = Math.max(Number(p.unlocked) || 1, next);
-          p.stars[this.level.id] = Math.max(Number(p.stars[this.level.id]) || 0, stars);
-          p.cleared[this.level.id] = true;
-          const best = Number(p.bestTurns[this.level.id]) || 9999;
-          p.bestTurns[this.level.id] = Math.min(best, this.turnNo);
-        });
-      }
       this.sfx.win();
       this._spawnConfetti();
     } else {
