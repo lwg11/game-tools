@@ -9,7 +9,7 @@ import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
 import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_TURN_SECONDS, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
 import { WEAPONS } from "../levels.js";
-import { PvpBattleView } from "./battle.js?v=14";
+import { PvpBattleView } from "./battle.js?v=16";
 
 const PVP_BASE = "/games/api/pvp";
 const ROOM_KEY = "sw_pvp_room";
@@ -539,9 +539,12 @@ function appendChat(msg) {
   S.chat.push(msg);
   if (S.chat.length > CHAT_MAX) S.chat.splice(0, S.chat.length - CHAT_MAX);
   renderChats();
-  if (S.battle && !S.battle.root.hidden && !S.chatOpen && msg.from?.id !== S.me?.id) {
-    S.chatUnread += 1;
-    updateChatBadge();
+  if (S.battle && !S.battle.root.hidden) {
+    S.battle.showChat?.(msg);
+    if (!S.chatOpen && msg.from?.id !== S.me?.id) {
+      S.chatUnread += 1;
+      updateChatBadge();
+    }
   }
 }
 

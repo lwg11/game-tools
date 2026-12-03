@@ -20,6 +20,8 @@ import { toast } from "../../../assets/js/ui.js";
 const W = WORLD.w;
 const H = WORLD.h;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const CHAT_BUBBLE_CHARS = 20;
+const CHAT_BUBBLE_LIFE = 4.5;
 
 /** 武器栏显示名与简述 */
 function weaponLabel(id) {
@@ -59,6 +61,7 @@ export class PvpBattleView {
     this.particles = [];
     this.rings = [];
     this.texts = [];
+    this.chatBubbles = [];
     this.glows = [];
     this.screenFlash = 0;
     this.flashColor = "#ffd08a";
@@ -121,6 +124,7 @@ export class PvpBattleView {
     this.particles = [];
     this.rings = [];
     this.texts = [];
+    this.chatBubbles = [];
     this.glows = [];
     this.screenFlash = 0;
     this.shake = 0;
@@ -170,6 +174,23 @@ export class PvpBattleView {
     if (grid.length === this.terrain.grid.length) this.terrain.grid.set(grid);
     if (hp && hp.length === this.terrain.hp.length) this.terrain.hp.set(hp);
     this.terrainDirty = true;
+  }
+
+  /** 战斗内聊天：在对应玩家出战族人的头顶显示气泡，超长截断 */
+  showChat(msg) {
+    const team = Number(msg?.team);
+    if (!msg || (team !== 0 && team !== 1)) return;
+    const raw = String(msg.text || "").trim();
+    if (!raw) return;
+    const text = raw.length > CHAT_BUBBLE_CHARS ? `${raw.slice(0, CHAT_BUBBLE_CHARS)}…` : raw;
+    this.chatBubbles = this.chatBubbles.filter((b) => b.team !== team);
+    this.chatBubbles.push({
+      team,
+      text,
+      quick: Boolean(msg.quick),
+      life: CHAT_BUBBLE_LIFE,
+      max: CHAT_BUBBLE_LIFE,
+    });
   }
 
   _buildUnits(players) {
@@ -580,6 +601,12 @@ export class PvpBattleView {
     return this.units.get(this.you * this.unitCount + idx) || null;
   }
 
+  _activeUnitForTeam(team) {
+    if (!this.state) return null;
+    const idx = this.state.active?.[team] ?? 0;
+    return this.units.get(team * this.unitCount + idx) || null;
+  }
+
   _isActiveUnit(u) {
     if (!this.state || this.result) return false;
     const idx = this.state.active?.[u.team];
@@ -736,6 +763,8 @@ export class PvpBattleView {
     this._updateFormationFx(dt);
     this._updateFireFx(dt);
     this._updateEffects(dt);
+    for (const b of this.chatBubbles) b.life -= dt;
+    this.chatBubbles = this.chatBubbles.filter((b) => b.life > 0);
     if (this.terrainDirty && this.terrain) {
       this.terrain.redraw(this.theme);
       this.terrainDirty = false;
@@ -917,6 +946,8 @@ export class PvpBattleView {
       ctx.restore();
     }
     ctx.restore();
+    // 对话气泡：画在人物头顶，不参与镜像，保证文字方向正确
+    this._drawChatBubbles(ctx);
     // 文字不参与镜像，避免倒着显示
     ctx.save();
     for (const t of this.texts) {
@@ -957,6 +988,75 @@ export class PvpBattleView {
     } else {
       ctx.fillText(text, x, y);
     }
+  }
+
+  /** 聊天气泡：画在人物头顶（屏幕坐标，不随镜头镜像） */
+  _drawChatBubbles(ctx) {
+    if (!this.chatBubbles.length) return;
+    const family = getComputedStyle(document.body).fontFamily || "sans-serif";
+    for (const b of this.chatBubbles) {
+      const unit = this._activeUnitForTeam(b.team);
+      if (!unit || !unit.alive) continue;
+      const alpha = Math.min(1, b.life / 0.6);
+      const x = clamp(this.flip ? W - unit.x : unit.x, 8, W - 8);
+      const y = clamp(unit.y - 94, 40, H - 20);
+      this._drawChatBubble(ctx, x, y, b, family, alpha);
+    }
+  }
+
+  _drawChatBubble(ctx, x, y, bubble, family, alpha) {
+    const textFont = `700 14px ${family}`;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = textFont;
+    const textW = ctx.measureText(bubble.text).width;
+    const tagW = bubble.quick ? 36 : 0;
+    const w = Math.min(W - 16, Math.max(64, textW + 20 + tagW));
+    const h = 28;
+    const left = clamp(x - w / 2, 8, W - w - 8);
+    const top = y - h;
+    this._roundRect(ctx, left, top, w, h, 9);
+    ctx.fillStyle = "rgba(10, 12, 17, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = bubble.quick ? "rgba(255, 210, 122, 0.55)" : "rgba(255, 255, 255, 0.2)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    const tailX = clamp(x, left + 10, left + w - 10);
+    ctx.beginPath();
+    ctx.moveTo(tailX - 5, top + h - 0.5);
+    ctx.lineTo(tailX + 5, top + h - 0.5);
+    ctx.lineTo(tailX, top + h + 7);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(10, 12, 17, 0.92)";
+    ctx.fill();
+    let cx = left + 10;
+    if (bubble.quick) {
+      this._roundRect(ctx, cx, top + 8, 30, 12, 4);
+      ctx.fillStyle = "rgba(255, 210, 122, 0.22)";
+      ctx.fill();
+      ctx.fillStyle = "#ffd27a";
+      ctx.font = `700 10px ${family}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("语音", cx + 15, top + 14);
+      cx += tagW;
+    }
+    ctx.fillStyle = "#f5f1e6";
+    ctx.font = textFont;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(bubble.text, cx, top + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  _roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
   }
 
   /** 瞄准辅助线 + 力度轮盘（与单机 _drawPlayerAim 完全一致） */
