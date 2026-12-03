@@ -339,9 +339,55 @@ if (u) u.jump(this._moveDir());
         <div class="lv-stars">${endlessBest > 0 ? `最高 ${endlessBest} 波` : "越战越强"}</div>
       </div>
     </button>`);
-    grid.innerHTML = cards.join("");
+    // 懒加载：关卡数量较多时先渲染首屏，滚动到哨兵再追加下一批
+    if (this._levelObserver) {
+      this._levelObserver.disconnect();
+      this._levelObserver = null;
+    }
+    this._levelCards = cards;
+    this._levelShown = 0;
+    this._levelToken = (this._levelToken || 0) + 1;
+    const token = this._levelToken;
+    grid.innerHTML = "";
+    const sentinel = document.createElement("div");
+    sentinel.className = "level-more";
+    sentinel.textContent = "加载更多关卡…";
+    grid.appendChild(sentinel);
+    const batch = 14;
+    const appendNext = () => {
+      if (token !== this._levelToken) return;
+      const next = this._levelCards.slice(this._levelShown, this._levelShown + batch);
+      if (next.length) {
+        this._levelShown += next.length;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = next.join("");
+        grid.insertBefore(tpl.content, sentinel);
+      }
+      if (this._levelShown >= this._levelCards.length) {
+        sentinel.remove();
+        if (this._levelObserver) {
+          this._levelObserver.disconnect();
+          this._levelObserver = null;
+        }
+      } else if (this._levelObserver) {
+        // 追加后哨兵可能仍在可视范围内：重新观察以继续补足
+        this._levelObserver.unobserve(sentinel);
+        this._levelObserver.observe(sentinel);
+      }
+    };
+    appendNext();
+    if (this._levelShown < this._levelCards.length) {
+      if ("IntersectionObserver" in window) {
+        const root = document.getElementById("levelScreen");
+        this._levelObserver = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) appendNext();
+        }, { root: root || null, rootMargin: "320px 0px" });
+        this._levelObserver.observe(sentinel);
+      } else {
+        while (this._levelShown < this._levelCards.length) appendNext();
+      }
+    }
   }
-
   _refreshLevelSummary() {
     const state = this.store.state;
     const stars = state.stars || {};
