@@ -85,8 +85,6 @@ PVP_PLACEMENT_MATCHES = 5
 PVP_FRIEND_LIMIT = 100
 PVP_REQUEST_LIMIT = 50
 PVP_REQUEST_TTL = 7 * 24 * 3600
-PVP_REMATCH_WINDOW = 24 * 3600
-PVP_ANTI_FARM_LIMIT = 3
 
 # 登录失败限流：ip -> [时间戳]
 _login_hits = {}
@@ -1662,15 +1660,6 @@ class Handler(BaseHTTPRequestHandler):
                 })
             prof_a_row = pvp_ensure_profile(conn, ua)
             prof_b_row = pvp_ensure_profile(conn, ub)
-            # 24 小时内同一对手第 3 场起不计分，防止互刷
-            if rated:
-                recent = conn.execute(
-                    "SELECT COUNT(*) AS c FROM pvp_matches WHERE rated=1 AND id<>? AND created_at>=? "
-                    "AND ((player_a=? AND player_b=?) OR (player_a=? AND player_b=?))",
-                    (match_id, now - PVP_REMATCH_WINDOW, ua, ub, ub, ua),
-                ).fetchone()["c"]
-                if recent >= PVP_ANTI_FARM_LIMIT:
-                    rated = False
             ra0, rb0 = int(prof_a_row["rating"]), int(prof_b_row["rating"])
             ra1, rb1 = ra0, rb0
             if rated and winner >= 0:

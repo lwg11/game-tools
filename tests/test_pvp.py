@@ -5,7 +5,7 @@
 - 未登录拦截、档案初始化
 - 好友申请 / 同意 / 删除 / 搜索 / 拉黑
 - 内部接口密钥校验
-- ELO 结算、幂等、友谊赛不计分、同对手 24h 防刷
+- ELO 结算、幂等、友谊赛不计分、匹配对局始终计分
 - 战绩与排行榜
 """
 import http.client
@@ -265,16 +265,13 @@ class PvpTest(unittest.TestCase):
         self.assertFalse(obj["records"][0]["rated"])
         self.assertEqual(obj["records"][0]["result"], "win")
 
-    def test_anti_farm(self):
+    def test_same_opponent_always_rated(self):
         a = self.new_user("A")
         b = self.new_user("B")
-        for i in range(3):
+        for i in range(4):
             status, obj, _ = self._result(a, b, "a%s_%d" % (self.tag, i))
             self.assertEqual(status, 200, obj)
-            self.assertTrue(obj["rated"])
-        status, obj, _ = self._result(a, b, "a%s_3" % self.tag)
-        self.assertEqual(status, 200, obj)
-        self.assertFalse(obj["rated"])
+            self.assertTrue(obj["rated"], "匹配对局即使连续遇到同一好友也应计分")
 
     def test_leaderboard_and_records(self):
         a = self.new_user("A")
