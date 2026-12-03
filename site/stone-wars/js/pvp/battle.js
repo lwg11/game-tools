@@ -11,7 +11,7 @@ import { Unit } from "../unit.js";
 import { Projectile } from "../projectile.js";
 import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
 import { weaponIcon } from "../icons.js";
-import { PVP_SPAWNS, pvpWeaponPool } from "../core/pvp-config.js";
+import { PVP_SPAWNS, PVP_UNIT_HP, pvpWeaponPool } from "../core/pvp-config.js";
 import { drawHeldWeapon } from "../weapon-art.js";
 import { SWORD_VIOLET, drawSwordShape } from "../cultivation.js";
 import { toast } from "../../../assets/js/ui.js";
@@ -174,10 +174,12 @@ export class PvpBattleView {
         // 双方外观沿用单机：我方 = 玩家配色，敌方 = 野人配色（皮肤/头带/装束都不同）
         const unit = new Unit(
           this.view, team, x, 300,
-          "grunt", 100, i, `${name}·${i + 1}`,
+          "grunt", PVP_UNIT_HP, i, `${name}·${i + 1}`,
         );
         unit.tx = unit.x;
         unit.ty = unit.y;
+        // 联机血条加长，便于观察高伤害武器（诛仙阵等）打掉的血量
+        unit.hpBarW = 60;
         // 我方血条始终绿色，敌方始终红色（与单机一致）
         unit.hpFriendly = team === this.you;
         this.units.set(team * this.unitCount + i, unit);

@@ -559,7 +559,7 @@ export class Unit {
 
     // 血条（不随角色翻转）
     if (this.alive) {
-      const bw = 46;
+      const bw = this.hpBarW || 46;
       const bx = this.x - bw / 2;
       const by = this.y - (this.mount ? 106 : this.type === "chief" ? 96 : 86);
       // 半透明底 + 细亮边，不遮挡画面

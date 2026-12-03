@@ -306,6 +306,23 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("巨剑落点事件带 blast", strikes.some((e) => e.big && e.radius === 80), JSON.stringify(strikes.filter((e) => e.big)));
 }
 
+// 16. 联机血条加长：满血可承受一发诛仙阵
+{
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const core = new BattleCore({
+    mode: "turn", map, seed: 12, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["formation"], unitCount: 3 },
+  });
+  const u = core.units.find((x) => x.team === 1);
+  check("联机单位血量上限 150", u.maxHp === 150 && u.hp === 150, String(u.maxHp));
+  const ground = core.terrain.surfaceBelow(u.x, 0) ?? 420;
+  u.y = ground;
+  u.onGround = true;
+  core._spawnSwordFormation(u.x, u.y, 0, 38, 80);
+  for (let i = 0; i < 45; i++) core.tick(1 / 30);
+  check("满血承受一发诛仙阵仍存活", u.alive, `${u.hp}/${u.maxHp}`);
+}
+
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);
 if (failures.length) {
   for (const f of failures) console.error(" ✗ " + f);
