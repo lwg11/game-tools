@@ -7,7 +7,7 @@
  */
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
 import {
-  PVP_MAPS, PVP_TURN_SECONDS, PVP_WEAPON_POOL, pvpWeaponPool, normalizeRoomSettings,
+  PVP_MAPS, PVP_TURN_SECONDS, PVP_WEAPON_POOL, pvpMapsForEra, pvpWeaponPool, normalizeRoomSettings,
 } from "../site/stone-wars/js/core/pvp-config.js";
 
 let passed = 0;
@@ -321,6 +321,18 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   core._spawnSwordFormation(u.x, u.y, 0, 38, 80);
   for (let i = 0; i < 45; i++) core.tick(1 / 30);
   check("满血承受一发诛仙阵仍存活", u.alive, `${u.hp}/${u.maxHp}`);
+}
+
+// 17. 场景池扩充：每个时代至少 4 张图，key 与主题不重复
+{
+  for (const era of ["stone", "iron", "gun", "mech", "cultivation"]) {
+    const maps = pvpMapsForEra(era);
+    check(`${era} 至少 4 张场景`, maps.length >= 4, String(maps.length));
+  }
+  const keys = new Set(PVP_MAPS.map((m) => m.key));
+  check("场景 key 唯一", keys.size === PVP_MAPS.length, `${keys.size}/${PVP_MAPS.length}`);
+  const themes = new Set(PVP_MAPS.map((m) => m.theme));
+  check("场景主题覆盖丰富", themes.size >= 10, String(themes.size));
 }
 
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);

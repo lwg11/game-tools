@@ -59,6 +59,18 @@ export const PVP_MAPS = [
   { key: "pyramid", name: "机械金字塔", id: 1, era: "mech", style: "pyramid", theme: "night", seed: 72108 },
   { key: "floatpeak", name: "浮空仙峰", id: 42, era: "cultivation", style: "floatpeak", theme: "immortal", seed: 72109 },
   { key: "penglai", name: "蓬莱仙岛", id: 44, era: "cultivation", style: "penglai", theme: "penglai", seed: 72110 },
+  // ---- 扩展场景：每个时代补充更多地形 ----
+  { key: "forest", name: "蘑菇林地", id: 5, era: "stone", style: "forest", theme: "day", seed: 72111 },
+  { key: "cave", name: "幽暗石窟", id: 6, era: "stone", style: "cave", theme: "night", seed: 72112 },
+  { key: "bridge", name: "断崖铁桥", id: 11, era: "iron", style: "bridge", theme: "dusk", seed: 72113 },
+  { key: "ironcave", name: "铁甲地穴", id: 12, era: "iron", style: "cave", theme: "night", seed: 72114 },
+  { key: "gunhills", name: "夜袭高地", id: 19, era: "gun", style: "hills", theme: "night", seed: 72115 },
+  { key: "gunfort", name: "火药要塞", id: 21, era: "gun", style: "fortress", theme: "volcano", seed: 72116 },
+  { key: "mechdunes", name: "电磁沙海", id: 27, era: "mech", style: "dunes", theme: "night", seed: 72117 },
+  { key: "mechbridge", name: "机械断桥", id: 28, era: "mech", style: "bridge", theme: "night", seed: 72118 },
+  { key: "spiritvalley", name: "灵谷秘境", id: 45, era: "cultivation", style: "spiritvalley", theme: "spirit", seed: 72119 },
+  { key: "swordgrave", name: "万剑剑冢", id: 43, era: "cultivation", style: "swordgrave", theme: "swordgrave", seed: 72120 },
+  { key: "palace", name: "天宫台阶", id: 47, era: "cultivation", style: "palace", theme: "palace", seed: 72121 },
 ];
 
 /** 各时代可用的全部武器（与单机满配武器栏一致，修仙为渡劫期 9 格） */
