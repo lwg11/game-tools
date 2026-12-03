@@ -215,7 +215,7 @@ async function handleMessage(ws, msg) {
     case "room:settings":
       return rooms.updateSettings(ws, msg.settings);
     case "chat:send":
-      return rooms.sendChat(ws, msg.text);
+      return rooms.sendChat(ws, msg.text, msg.quick);
     case "room:addbot":
       return rooms.addBot(ws);
     case "room:removebot":

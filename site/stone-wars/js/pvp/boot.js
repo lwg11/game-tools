@@ -14,6 +14,7 @@ import { PvpBattleView } from "./battle.js?v=14";
 const PVP_BASE = "/games/api/pvp";
 const ROOM_KEY = "sw_pvp_room";
 const CHAT_MAX = 50;
+const QUICK_CHAT = ["打得好！", "小心背后！", "就差一点", "再来一局", "手下留情", "这波稳了"];
 
 const $ = (id) => document.getElementById(id);
 const S = {
@@ -508,7 +509,14 @@ function renderChatList(el, forceBottom = false) {
     text.textContent = msg.text || "";
     const time = document.createElement("time");
     time.textContent = chatTime(msg.at);
-    row.append(name, text, time);
+    row.append(name);
+    if (msg.quick) {
+      const voice = document.createElement("em");
+      voice.className = "pvp-chat-voice";
+      voice.textContent = "语音";
+      row.appendChild(voice);
+    }
+    row.append(text, time);
     el.appendChild(row);
   }
   if (stick) el.scrollTop = el.scrollHeight;
@@ -547,6 +555,7 @@ function resetChat(code) {
 
 function openBattleChat(focus = false) {
   if (!S.battle || S.battle.root.hidden) return;
+  show($("pvpChatBackdrop"), true);
   show($("pvpChatPanel"), true);
   S.chatOpen = true;
   S.chatUnread = 0;
@@ -557,6 +566,7 @@ function openBattleChat(focus = false) {
 
 function closeBattleChat() {
   S.chatOpen = false;
+  show($("pvpChatBackdrop"), false);
   show($("pvpChatPanel"), false);
 }
 
@@ -565,12 +575,27 @@ function toggleBattleChat() {
   else openBattleChat(true);
 }
 
-function sendChat(raw, input) {
+function renderQuickChat() {
+  for (const host of [$("pvpRoomChatQuick"), $("pvpChatQuick")]) {
+    if (!host) continue;
+    host.textContent = "";
+    for (const text of QUICK_CHAT) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pvp-chat-quick-btn";
+      btn.dataset.quick = text;
+      btn.textContent = text;
+      host.appendChild(btn);
+    }
+  }
+}
+
+function sendChat(raw, input, quick = false) {
   const text = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim().slice(0, 120);
   if (!text) return;
   if (!wsReady) return toast("正在连接对战服务，请稍候");
   if (!S.room) return toast("你不在房间中");
-  wsSend({ t: "chat:send", text });
+  wsSend({ t: "chat:send", text, ...(quick ? { quick: true } : {}) });
   if (input) {
     input.value = "";
     input.focus();
@@ -1141,8 +1166,16 @@ function bindUi() {
     const input = $("pvpRoomChatInput");
     sendChat(input.value, input);
   });
+  renderQuickChat();
+  const quickSend = (e) => {
+    const btn = e.target.closest("[data-quick]");
+    if (btn) sendChat(btn.dataset.quick, null, true);
+  };
+  $("pvpRoomChatQuick").addEventListener("click", quickSend);
+  $("pvpChatQuick").addEventListener("click", quickSend);
   $("pvpChatBtn").addEventListener("click", toggleBattleChat);
   $("pvpChatClose").addEventListener("click", closeBattleChat);
+  $("pvpChatBackdrop").addEventListener("click", closeBattleChat);
   $("pvpChatForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = $("pvpChatInput");

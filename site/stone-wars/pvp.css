@@ -376,7 +376,7 @@ body.pvp-in-battle { overflow: hidden; }
 .pvp-chat-head b { font-size: 11.5px; letter-spacing: 0.06em; color: var(--muted); font-weight: 800; }
 .pvp-chat-head span { font-size: 10.5px; color: var(--muted-2); }
 .pvp-chat-list {
-  height: 88px; overflow-y: auto; overscroll-behavior: contain;
+  height: 76px; overflow-y: auto; overscroll-behavior: contain;
   display: flex; flex-direction: column; gap: 5px; padding-right: 2px;
 }
 .pvp-chat-empty { margin: auto 0; text-align: center; color: var(--muted-2); font-size: 11.5px; }
@@ -388,6 +388,23 @@ body.pvp-in-battle { overflow: hidden; }
 .pvp-chat-line.me b { color: #8fc1ff; }
 .pvp-chat-line span { flex: 1 1 auto; min-width: 0; color: var(--text); word-break: break-word; }
 .pvp-chat-line time { flex: 0 0 auto; color: var(--muted-2); font-size: 10px; }
+.pvp-chat-voice {
+  flex: 0 0 auto; padding: 1px 4px; border-radius: 4px; font-style: normal;
+  background: rgba(255, 210, 122, 0.16); color: #ffd27a;
+  font-size: 9.5px; line-height: 1.4;
+}
+.pvp-chat-quick {
+  display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+}
+.pvp-chat-quick::-webkit-scrollbar { height: 0; }
+.pvp-chat-quick-btn {
+  flex: 0 0 auto; height: 26px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid rgba(255, 210, 122, 0.24); background: rgba(255, 210, 122, 0.08);
+  color: #ffd27a; font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+.pvp-chat-quick-btn:hover { background: rgba(255, 210, 122, 0.16); border-color: rgba(255, 210, 122, 0.45); }
+.pvp-chat-quick-btn:active { transform: scale(0.96); }
 .pvp-chat-form { display: flex; gap: 6px; margin-top: 8px; }
 .pvp-chat-form .input { flex: 1 1 auto; min-width: 0; height: 34px; font-size: 12.5px; padding: 0 10px; }
 .pvp-chat-form .btn {
@@ -395,27 +412,30 @@ body.pvp-in-battle { overflow: hidden; }
   font-size: 12px; white-space: nowrap;
 }
 
+.pvp-chat-backdrop { display: none; }
 .pvp-chat-btn {
-  position: absolute; right: 14px; bottom: calc(84px + env(safe-area-inset-bottom));
-  z-index: 30; height: 40px; padding: 0 14px; border-radius: 999px;
+  position: absolute; right: 12px; top: 96px; z-index: 30;
+  width: 38px; height: 38px; padding: 0; border-radius: 12px;
   border: 1px solid var(--line-strong); background: rgba(12, 14, 20, 0.72);
-  color: var(--text); font-size: 12.5px; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 5px;
+  color: var(--text); cursor: pointer; display: grid; place-items: center;
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
+.pvp-chat-btn svg { width: 18px; height: 18px; }
 .pvp-chat-btn:hover { border-color: rgba(255, 210, 122, 0.55); }
 .pvp-chat-badge {
+  position: absolute; top: -5px; right: -5px; pointer-events: none;
   min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
   background: #ff5f5f; color: #fff; font-size: 10px; line-height: 16px; text-align: center;
 }
 .pvp-chat-panel {
-  position: absolute; right: 12px; bottom: calc(132px + env(safe-area-inset-bottom));
-  z-index: 40; width: min(320px, calc(100vw - 24px));
-  padding: 10px; border-radius: 16px; border: 1px solid var(--line-strong);
+  position: absolute; right: 12px; top: 142px; z-index: 40;
+  width: min(320px, calc(100vw - 24px)); max-height: min(60vh, 420px);
+  display: flex; flex-direction: column; padding: 10px;
+  border-radius: 16px; border: 1px solid var(--line-strong);
   background: rgba(12, 14, 20, 0.94); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.pvp-chat-panel .pvp-chat-list { height: 190px; }
+.pvp-chat-panel .pvp-chat-list { height: auto; flex: 1 1 auto; min-height: 120px; }
 .pvp-chat-close {
   width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--line);
   background: transparent; color: var(--muted); font-size: 16px; line-height: 1;
@@ -470,18 +490,22 @@ body.pvp-in-battle { overflow: hidden; }
   .pvp-invite-row .input, .pvp-invite-row .btn { min-height: 38px; }
   .pvp-invite-hint { font-size: 10.5px; }
   .pvp-room-chat { margin: 8px 0 4px; padding: 8px; }
-  .pvp-room-chat .pvp-chat-list { height: 64px; }
+  .pvp-room-chat .pvp-chat-list { height: 52px; }
+  .pvp-chat-quick { padding-top: 5px; }
+  .pvp-chat-quick-btn { height: 25px; font-size: 10.5px; }
   .pvp-chat-form .input, .pvp-chat-form .btn { height: 32px; min-height: 32px; }
-  .pvp-chat-btn {
-    right: 10px; bottom: calc(74px + env(safe-area-inset-bottom));
-    height: 36px; padding: 0 12px; font-size: 12px;
+  .pvp-chat-btn { right: 10px; top: 88px; width: 36px; height: 36px; }
+  .pvp-chat-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 39;
+    background: rgba(4, 6, 10, 0.52);
+    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
   }
   .pvp-chat-panel {
-    right: 10px; bottom: calc(118px + env(safe-area-inset-bottom));
-    width: calc(100vw - 20px); max-height: 54vh; max-height: 54dvh;
+    position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+    top: auto; width: auto; max-height: 68vh; max-height: 68dvh; z-index: 40;
     display: flex; flex-direction: column;
   }
-  .pvp-chat-panel .pvp-chat-list { height: auto; flex: 1 1 auto; min-height: 110px; }
+  .pvp-chat-panel .pvp-chat-list { height: auto; flex: 1 1 auto; min-height: 100px; }
 }
 
 /* ---------------- 重连状态 ---------------- */

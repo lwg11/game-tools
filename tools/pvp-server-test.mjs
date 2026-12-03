@@ -312,6 +312,10 @@ try {
   const longChat = await take(msgsB, (m) => m.t === "chat:message" && m.text.startsWith("xxx"), 5000);
   check("聊天超长被裁剪", longChat.text.length === 120, String(longChat.text.length));
 
+  wsB.send(JSON.stringify({ t: "chat:send", text: "打得好！", quick: true }));
+  const quickChat = await take(msgsA, (m) => m.t === "chat:message" && m.quick === true, 5000);
+  check("快捷语音可发送", quickChat.text === "打得好！" && quickChat.quick === true, JSON.stringify(quickChat));
+
   wsA.send(JSON.stringify({ t: "chat:send", text: "又一条" }));
   const tooFast = await take(msgsA, (m) => m.t === "error" && /太快/.test(m.message), 3000).catch(() => null);
   check("聊天发送限流生效", Boolean(tooFast), JSON.stringify(tooFast));

@@ -299,7 +299,7 @@ export class RoomManager {
 
   // ------------------------------------------------------------ 聊天
   /** 房间内聊天：服务端裁剪长度、过滤控制字符并限流，广播给房间内所有在线玩家 */
-  sendChat(ws, raw) {
+  sendChat(ws, raw, quick) {
     const room = this.userRoom.get(ws.user.id);
     if (!room) return this._err(ws, "你不在房间中");
     if (room.closed || room.status === "over") return this._err(ws, "对局已结束");
@@ -321,6 +321,7 @@ export class RoomManager {
       from: { id: player.userId, name: player.name },
       team: player.team,
       text,
+      quick: quick === true,
       at: now,
     };
     room.chat.push(payload);
