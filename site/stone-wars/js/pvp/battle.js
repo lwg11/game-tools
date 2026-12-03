@@ -71,6 +71,7 @@ export class PvpBattleView {
     this.moveDir = 0;
     this.flip = false;
     this.weaponBarExpanded = false;
+    this._wtIconId = null;
     this.lastTurnTeam = -1;
     this.bannerTimer = 0;
     this.eraId = "stone";
@@ -668,7 +669,10 @@ export class PvpBattleView {
       if (coolEl) coolEl.style.display = cd > 0 || lock > 0 ? "block" : "none";
     });
     const icon = document.getElementById("pvpWtIcon");
-    if (icon) icon.innerHTML = weaponIcon(this.selectedWeapon);
+    if (icon && this._wtIconId !== this.selectedWeapon) {
+      icon.innerHTML = weaponIcon(this.selectedWeapon);
+      this._wtIconId = this.selectedWeapon;
+    }
     const ammoTag = document.getElementById("pvpWtAmmo");
     if (ammoTag) {
       const n = su?.ammo?.[this.selectedWeapon] ?? 0;

@@ -75,6 +75,7 @@ class StoneWars {
     // 神通回合冷却：weaponId -> 可再次使用的回合号（turnNo）
     this.weaponTurnLock = {};
     this.weaponBarExpanded = false;
+    this._wtIconId = null;
     this.endlessWave = 0;
     this.endlessWaveTimer = 0;
     this.endlessRefillTimer = 0;
@@ -2351,10 +2352,14 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
         </button>`;
       }).join("");
     }
-    // 更新收起按钮（当前武器图标 + 弹药）
+    // 更新收起按钮（当前武器图标 + 弹药）；图标仅在切换武器时重建，避免每帧替换 DOM 导致点击失效
     const curW = WEAPONS[this.selectedWeapon];
     const curAmmo = this.ammo[this.selectedWeapon] ?? 0;
-    document.getElementById("wtIcon").innerHTML = weaponIcon(this.selectedWeapon);
+    const iconEl = document.getElementById("wtIcon");
+    if (iconEl && this._wtIconId !== this.selectedWeapon) {
+      iconEl.innerHTML = weaponIcon(this.selectedWeapon);
+      this._wtIconId = this.selectedWeapon;
+    }
     document.getElementById("wtAmmo").textContent = curAmmo === Infinity ? "∞" : String(curAmmo);
     // 展开/收起状态
     bar.classList.toggle("collapsed", !this.weaponBarExpanded);
