@@ -81,7 +81,7 @@
   background: rgba(255, 160, 60, 0.12);
 }
 
-.pvp-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pvp-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .pvp-mode-card {
   text-align: left; padding: 18px; border-radius: 20px; border: 1px solid var(--line-strong);
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015));
@@ -287,6 +287,41 @@ body.pvp-in-battle { overflow: hidden; }
 .pvp-set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pvp-set-row label { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); flex: 1; min-width: 140px; }
 .pvp-set-row label .input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font-size: 12px; }
+.pvp-set-row-dd { align-items: center; gap: 8px; }
+.pvp-set-row-dd .pvp-set-label { min-width: auto; }
+.pvp-dd { position: relative; flex: 0 1 118px; min-width: 0; }
+.pvp-dd-grow { flex: 1 1 140px; }
+.pvp-dd-btn {
+  width: 100%; height: 34px; padding: 0 11px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.34);
+  color: var(--text); font-size: 12px; font-weight: 700; text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.pvp-dd-btn:hover:not(:disabled) { border-color: rgba(255, 190, 110, 0.5); }
+.pvp-dd-btn:disabled { opacity: 0.55; cursor: default; }
+.pvp-dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvp-dd-caret {
+  width: 0; height: 0; flex: 0 0 auto; border-left: 4px solid transparent;
+  border-right: 4px solid transparent; border-top: 5px solid #ffb15c;
+  transition: transform 0.15s;
+}
+.pvp-dd.open .pvp-dd-caret { transform: rotate(180deg); }
+.pvp-dd-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 12;
+  padding: 5px; border-radius: 12px; border: 1px solid rgba(255, 177, 92, 0.38);
+  background: linear-gradient(160deg, #221d16, #14161c 70%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
+  max-height: 208px; overflow-y: auto;
+}
+.pvp-dd-menu[hidden] { display: none; }
+.pvp-dd-opt {
+  width: 100%; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 0;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 700;
+  text-align: left; transition: color 0.12s, background 0.12s;
+}
+.pvp-dd-opt:hover { color: var(--text); background: rgba(255, 177, 92, 0.12); }
+.pvp-dd-opt.active { color: #2a1408; background: linear-gradient(135deg, #ffd27c, #ff9a33); }
 .pvp-set-label { font-size: 12px; color: var(--muted); min-width: 56px; }
 .pvp-stepper { display: flex; align-items: center; gap: 8px; }
 .pvp-stepper b { min-width: 20px; text-align: center; font-size: 15px; }
@@ -309,3 +344,31 @@ body.pvp-in-battle { overflow: hidden; }
 .pvp-weapon-chip:has(input:disabled) { cursor: default; opacity: .85; }
 .pvp-set-hint { margin: 0; font-size: 11px; color: var(--muted); }
 .pvp-set-row .input:disabled { opacity: .65; }
+.pvp-bot-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.04em;
+  color: #8fe6ff; border: 1px solid rgba(143, 230, 255, 0.32);
+  background: rgba(143, 230, 255, 0.1); vertical-align: middle;
+}
+.pvp-addbot { width: 100%; margin: 0 0 12px; min-height: 38px; }
+
+/* ---------------- 重连状态 ---------------- */
+.pvp-reconnect {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  padding: 22px; background: rgba(4, 6, 10, 0.78); backdrop-filter: blur(7px);
+}
+.pvp-reconnect-card {
+  width: min(320px, 100%); padding: 26px 22px; border-radius: 20px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  border: 1px solid rgba(255, 177, 92, 0.32);
+  background: linear-gradient(160deg, rgba(40, 34, 26, 0.97), rgba(18, 21, 27, 0.98));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.62);
+}
+.pvp-reconnect-ring {
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 3px solid rgba(255, 177, 92, 0.22); border-top-color: #ffb15c;
+  animation: pvp-spin 0.9s linear infinite;
+}
+.pvp-reconnect-card b { font-size: 15px; }
+.pvp-reconnect-card span { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.pvp-reconnect-card .btn { min-height: 36px; padding: 0 16px; margin-top: 4px; }

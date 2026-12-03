@@ -78,6 +78,30 @@ let wsRetryTimer = null;
 let pingTimer = null;
 let lastPingAt = 0;
 let latency = 0;
+let reconnecting = false;
+let reconnectSlowTimer = null;
+
+function showReconnect(title, sub) {
+  const el = $("pvpReconnect");
+  if (!el) return;
+  $("pvpReconnectTitle").textContent = title;
+  $("pvpReconnectSub").textContent = sub;
+  show($("pvpReconnectBack"), false);
+  el.hidden = false;
+}
+
+function showReconnectFailed(text) {
+  $("pvpReconnectTitle").textContent = "重连失败";
+  $("pvpReconnectSub").textContent = text;
+  show($("pvpReconnectBack"), true);
+}
+
+function hideReconnect() {
+  reconnecting = false;
+  if (reconnectSlowTimer) clearTimeout(reconnectSlowTimer);
+  reconnectSlowTimer = null;
+  show($("pvpReconnect"), false);
+}
 
 function wsSend(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -96,9 +120,16 @@ function connectWs() {
     wsReady = true;
     wsRetry = 0;
     startPing();
-    const pendingRoom = sessionStorage.getItem(ROOM_KEY);
-    if (pendingRoom) wsSend({ t: "room:resume", code: pendingRoom });
-    else if (S.queueMode) wsSend({ t: "queue:join", mode: S.queueMode });
+    const pendingRoom = sessionStorage.getItem(ROOM_KEY) || S.roomCode;
+    if (pendingRoom) {
+      if (reconnecting) showReconnect("正在恢复对局…", "请稍候，恢复成功后才能继续操作");
+      wsSend({ t: "room:resume", code: pendingRoom });
+    } else if (S.queueMode) {
+      wsSend({ t: "queue:join", mode: S.queueMode });
+      if (reconnecting) hideReconnect();
+    } else if (reconnecting) {
+      hideReconnect();
+    }
     wsSend({ t: "friend:list" });
   };
   ws.onmessage = (event) => {
@@ -113,6 +144,14 @@ function connectWs() {
     if (event.code === 4002) {
       toast(event.reason || "账号已在其他设备进入对战");
       return;
+    }
+    if (S.started) {
+      reconnecting = true;
+      showReconnect("网络连接已断开，正在重连…", "重连成功后才能继续操作");
+      if (reconnectSlowTimer) clearTimeout(reconnectSlowTimer);
+      reconnectSlowTimer = setTimeout(() => {
+        if (reconnecting) $("pvpReconnectSub").textContent = "重连较慢，请检查网络（仍在自动重试）";
+      }, 8000);
     }
     if (S.battle && !S.battle.root.hidden) toast("连接中断，正在重连…");
     scheduleReconnect();
@@ -284,6 +323,7 @@ function handleMessage(msg) {
     case "room:state":
       if (msg.message) toast(msg.message);
       renderRoom(msg.room);
+      if (reconnecting) hideReconnect();
       break;
     case "room:rematch":
       if (msg.waiting) toast("等待对手确认再来一局…");
@@ -291,6 +331,7 @@ function handleMessage(msg) {
     case "room:closed":
       clearRoom();
       hideRoomModal();
+      if (reconnecting) hideReconnect();
       if (S.battle && !S.ignoreEnd) {
         S.ignoreEnd = true;
         battleView()?.dispose();
@@ -301,9 +342,11 @@ function handleMessage(msg) {
       break;
     case "battle:start":
       onBattleStart(msg);
+      if (reconnecting) hideReconnect();
       break;
     case "battle:resume":
       onBattleResume(msg);
+      if (reconnecting) hideReconnect();
       break;
     case "battle:state":
       battleView()?.applyState(msg.state);
@@ -313,6 +356,7 @@ function handleMessage(msg) {
       break;
     case "battle:end":
       onBattleEnd(msg.result);
+      if (reconnecting) hideReconnect();
       break;
     case "opponent:offline":
       toast(`对手掉线，等待重连（${msg.seconds}s）`);
@@ -324,6 +368,7 @@ function handleMessage(msg) {
     case "battle:error":
     case "error":
       if (msg.message) toast(msg.message);
+      if (reconnecting) showReconnectFailed(msg.message || "无法恢复对局，请返回大厅");
       break;
     case "kicked":
       S.started = false;
@@ -416,23 +461,71 @@ function renderRoom(room) {
   $("pvpRoomMode").textContent = `${room.rated ? "排位" : "好友房"} · ${room.mode === "realtime" ? "实时开火" : "回合制"}`;
   $("pvpRoomCode").textContent = room.code;
   const self = room.players.find((p) => p.id === S.me?.id);
+  const isHost = room.hostId === S.me?.id;
+  const hasBot = room.players.some((p) => p.bot);
   const host = $("pvpRoomPlayers");
   host.innerHTML = room.players.map((p) => `
     <div class="pvp-room-player">
-      <b>${esc(p.name)}${p.id === S.me?.id ? "（你）" : ""}</b>
+      <b>${esc(p.name)}${p.id === S.me?.id ? "（你）" : ""}${p.bot ? '<span class="pvp-bot-tag">机器人</span>' : ""}</b>
       <span class="${p.ready ? "pvp-ready-ok" : ""}">${p.ready ? "已准备" : p.connected ? "未准备" : "离线"}</span>
     </div>`).join("") + (room.players.length < 2 ? `
-    <div class="pvp-room-player"><b>等待好友加入…</b><span>把房间码发给他</span></div>` : "");
+    <div class="pvp-room-player"><b>等待好友加入…</b><span>也可以添加机器人陪练</span></div>` : "");
   const readyBtn = $("pvpReadyBtn");
   readyBtn.textContent = self?.ready ? "取消准备" : "准备";
   readyBtn.disabled = room.status !== "waiting" || room.players.length < 2;
   $("pvpRoomHint").textContent = room.status === "countdown"
     ? "双方已准备，3 秒后开始…"
     : room.players.length < 2
-      ? "把房间码发给好友，或从下方邀请在线好友。"
-      : "双方准备后立即开始。";
+      ? "把房间码发给好友，或添加机器人陪练。"
+      : hasBot
+        ? "机器人已就位，准备后开始；好友进房会自动替换机器人。"
+        : "双方准备后立即开始。";
+  show($("pvpAddBotBtn"), isHost && room.status === "waiting" && room.players.length < 2);
   renderInviteSelect(room);
   renderRoomSettings(room);
+}
+
+/** 主题化下拉：关闭除 except 之外的所有菜单 */
+function closeDd(except) {
+  document.querySelectorAll(".pvp-dd.open").forEach((dd) => {
+    if (dd === except) return;
+    dd.classList.remove("open");
+    const menu = dd.querySelector(".pvp-dd-menu");
+    if (menu) menu.hidden = true;
+    dd.querySelector(".pvp-dd-btn")?.setAttribute("aria-expanded", "false");
+  });
+}
+
+/** 主题化下拉：写入选项与当前值 */
+function renderDd(id, options, value, disabled) {
+  const root = $(id);
+  if (!root) return;
+  const list = options.length ? options : [{ value: "", label: "暂无" }];
+  const current = list.find((o) => String(o.value) === String(value)) || list[0];
+  root.dataset.value = current.value;
+  root.querySelector(".pvp-dd-value").textContent = current.label;
+  const menu = root.querySelector(".pvp-dd-menu");
+  menu.innerHTML = list.map((o) => (
+    `<button type="button" class="pvp-dd-opt${String(o.value) === String(current.value) ? " active" : ""}" data-dd-value="${esc(o.value)}">${esc(o.label)}</button>`
+  )).join("");
+  menu.hidden = true;
+  const btn = root.querySelector(".pvp-dd-btn");
+  btn.disabled = !!disabled;
+  btn.setAttribute("aria-expanded", "false");
+  root.classList.remove("open");
+}
+
+/** 主题化下拉：展开/收起 */
+function toggleDd(root) {
+  if (!root) return;
+  if (root.classList.contains("open")) {
+    closeDd();
+    return;
+  }
+  closeDd(root);
+  root.classList.add("open");
+  root.querySelector(".pvp-dd-menu").hidden = false;
+  root.querySelector(".pvp-dd-btn").setAttribute("aria-expanded", "true");
 }
 
 /** 房间设置：房主可改，客人只读；改动即时同步给双方 */
@@ -444,18 +537,15 @@ function renderRoomSettings(room) {
   const settings = room.settings || {};
   const era = settings.era || room.era || "stone";
   const eras = PVP_ERAS.filter((e) => e.id !== "random");
-  const eraSel = $("pvpSetEra");
-  eraSel.innerHTML = eras.map((e) => (
-    `<option value="${e.id}"${e.id === era ? " selected" : ""}>${esc(e.name)}</option>`
-  )).join("");
-  eraSel.disabled = !editable;
+  renderDd("pvpSetEra", eras.map((e) => ({ value: e.id, label: e.name })), era, !editable);
 
   const maps = pvpMapsForEra(era);
-  const mapSel = $("pvpSetMap");
-  mapSel.innerHTML = maps.map((m) => (
-    `<option value="${esc(m.key)}"${m.key === settings.mapKey ? " selected" : ""}>${esc(m.name)}</option>`
-  )).join("");
-  mapSel.disabled = !editable;
+  renderDd(
+    "pvpSetMap",
+    maps.map((m) => ({ value: m.key, label: m.name })),
+    settings.mapKey || (maps[0]?.key || ""),
+    !editable,
+  );
 
   const pool = pvpWeaponPool(era);
   const chosen = new Set(settings.weapons?.length ? settings.weapons : pool);
@@ -476,8 +566,8 @@ function collectRoomSettings() {
   const room = S.room || {};
   const weapons = [...$("pvpSetWeapons").querySelectorAll("[data-weapon]:checked")].map((el) => el.dataset.weapon);
   return {
-    era: $("pvpSetEra").value || room.settings?.era || "stone",
-    mapKey: $("pvpSetMap").value || "",
+    era: $("pvpSetEra").dataset.value || room.settings?.era || "stone",
+    mapKey: $("pvpSetMap").dataset.value || "",
     weapons,
     unitCount: Number($("pvpSetUnits").textContent) || 3,
   };
@@ -804,20 +894,39 @@ function bindUi() {
   $("pvpRoomSettings").addEventListener("change", (e) => {
     const room = S.room;
     if (!room || room.hostId !== S.me?.id || room.status !== "waiting") return;
+    if (!e.target.matches("[data-weapon]")) return;
     const settings = collectRoomSettings();
-    if (e.target.id === "pvpSetEra") {
-      settings.mapKey = "";
-      settings.weapons = [];
-    } else if (e.target.matches("[data-weapon]")) {
-      if (!settings.weapons.length) {
-        toast("至少保留一把武器");
-        renderRoomSettings(room);
-        return;
-      }
+    if (!settings.weapons.length) {
+      toast("至少保留一把武器");
+      renderRoomSettings(room);
+      return;
     }
     wsSend({ t: "room:settings", settings });
   });
   $("pvpRoomSettings").addEventListener("click", (e) => {
+    const ddBtn = e.target.closest(".pvp-dd-btn");
+    if (ddBtn && !ddBtn.disabled) {
+      toggleDd(ddBtn.closest(".pvp-dd"));
+      return;
+    }
+    const opt = e.target.closest("[data-dd-value]");
+    if (opt) {
+      const root = opt.closest(".pvp-dd");
+      const value = opt.dataset.ddValue;
+      closeDd();
+      if (!root || root.dataset.value === value) return;
+      const room = S.room;
+      if (!room || room.hostId !== S.me?.id || room.status !== "waiting") return;
+      root.dataset.value = value;
+      root.querySelector(".pvp-dd-value").textContent = opt.textContent;
+      const settings = collectRoomSettings();
+      if (root.id === "pvpSetEra") {
+        settings.mapKey = "";
+        settings.weapons = [];
+      }
+      wsSend({ t: "room:settings", settings });
+      return;
+    }
     const btn = e.target.closest("[data-unit]");
     if (!btn || btn.disabled) return;
     const room = S.room;
@@ -829,6 +938,9 @@ function bindUi() {
     const settings = collectRoomSettings();
     settings.unitCount = next;
     wsSend({ t: "room:settings", settings });
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".pvp-dd")) closeDd();
   });
   $("pvpJoinForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -846,6 +958,22 @@ function bindUi() {
   $("pvpReadyBtn").addEventListener("click", () => {
     const self = S.room?.players.find((p) => p.id === S.me?.id);
     wsSend({ t: "room:ready", ready: !self?.ready });
+  });
+  $("pvpAddBotBtn").addEventListener("click", () => {
+    if (!wsReady) return toast("正在连接对战服务，请稍候");
+    wsSend({ t: "room:addbot" });
+  });
+  $("pvpReconnectBack").addEventListener("click", () => {
+    hideReconnect();
+    sessionStorage.removeItem(ROOM_KEY);
+    S.ignoreEnd = true;
+    battleView()?.dispose();
+    S.room = null;
+    S.roomCode = null;
+    hideRoomModal();
+    show($("pvpResult"), false);
+    show($("pvpLobby"), true);
+    loadProfile().catch(() => {});
   });
   $("pvpCopyCode").addEventListener("click", async () => {
     const code = S.room?.code;
