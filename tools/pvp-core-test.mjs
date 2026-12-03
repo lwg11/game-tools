@@ -314,7 +314,7 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
     settings: { era: "cultivation", weapons: ["formation"], unitCount: 3 },
   });
   const u = core.units.find((x) => x.team === 1);
-  check("联机单位血量上限 150", u.maxHp === 150 && u.hp === 150, String(u.maxHp));
+  check("联机单位血量上限 200", u.maxHp === 200 && u.hp === 200, String(u.maxHp));
   const ground = core.terrain.surfaceBelow(u.x, 0) ?? 420;
   u.y = ground;
   u.onGround = true;
