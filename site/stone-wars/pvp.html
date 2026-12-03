@@ -198,6 +198,16 @@
           </div>
           <span class="pvp-set-limit">上限 5 名</span>
         </div>
+        <div class="pvp-set-row">
+          <span class="pvp-set-label">回合限时</span>
+          <div class="pvp-dd" id="pvpSetTimer">
+            <button class="pvp-dd-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span class="pvp-dd-value">30 秒</span><i class="pvp-dd-caret"></i>
+            </button>
+            <div class="pvp-dd-menu" role="listbox"></div>
+          </div>
+          <span class="pvp-set-limit">不限时适合慢慢思考</span>
+        </div>
         <div class="pvp-set-row pvp-set-weapons">
           <span class="pvp-set-label">可用武器</span>
           <div class="pvp-set-weapon-list" id="pvpSetWeapons"></div>
@@ -297,6 +307,6 @@
 
   <div class="pvp-toast" id="pvpToast" hidden></div>
 
-  <script type="module" src="./js/pvp/boot.js?v=7"></script>
+  <script type="module" src="./js/pvp/boot.js?v=8"></script>
 </body>
 </html>

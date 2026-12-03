@@ -7,7 +7,7 @@
  */
 import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
-import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
+import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_TURN_SECONDS, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
 import { WEAPONS } from "../levels.js";
 import { PvpBattleView } from "./battle.js";
 
@@ -557,8 +557,14 @@ function renderRoomSettings(room) {
   )).join("");
   $("pvpSetUnits").textContent = settings.unitCount || 3;
   host.querySelectorAll("[data-unit]").forEach((btn) => { btn.disabled = !editable; });
+  renderDd(
+    "pvpSetTimer",
+    [{ value: "30", label: "30 秒" }, { value: "0", label: "不限时" }],
+    String(settings.turnSeconds === 0 ? 0 : PVP_TURN_SECONDS),
+    !editable,
+  );
   $("pvpSetHint").textContent = editable
-    ? "房主可调整时代、场景、武器与族人数（最多 5 名）。"
+    ? "房主可调整时代、场景、武器、族人数与回合限时（最多 5 名）。"
     : "房主设置（只读）：开战后按此配置生成场景与武器栏。";
 }
 
@@ -570,6 +576,7 @@ function collectRoomSettings() {
     mapKey: $("pvpSetMap").dataset.value || "",
     weapons,
     unitCount: Number($("pvpSetUnits").textContent) || 3,
+    turnSeconds: Number($("pvpSetTimer").dataset.value) === 0 ? 0 : PVP_TURN_SECONDS,
   };
 }
 
@@ -887,7 +894,7 @@ function bindUi() {
       wsSend({
         t: "room:create",
         mode: btn.dataset.createRoom,
-        settings: { era, mapKey: "", weapons: [], unitCount: 3 },
+        settings: { era, mapKey: "", weapons: [], unitCount: 3, turnSeconds: PVP_TURN_SECONDS },
       });
     });
   });

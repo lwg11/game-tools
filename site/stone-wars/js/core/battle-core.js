@@ -13,6 +13,7 @@
  */
 import { Terrain, mulberry32 } from "../terrain.js";
 import { WEAPONS, WORLD } from "../levels.js";
+import { teleportLanding } from "../common.js";
 import {
   PVP_MAX_MOVE, PVP_MOVE_SPEED, PVP_REALTIME_SECONDS,
   PVP_SPAWNS, PVP_SWITCH_COOLDOWN, PVP_TURN_LIMIT, PVP_TURN_SECONDS,
@@ -47,6 +48,7 @@ export class BattleCore {
         : pvpWeaponPool(settings.era || map.era),
       unitCount: settings.unitCount,
       mapKey: settings.mapKey || map.key,
+      turnSeconds: settings.turnSeconds === 0 ? 0 : PVP_TURN_SECONDS,
     };
     this.era = this.settings.era;
     this.weaponPool = [...this.settings.weapons];
@@ -78,7 +80,8 @@ export class BattleCore {
     this.actionNo = 1;
     this.overtime = 0;
     this.moveBudget = PVP_MAX_MOVE;
-    this.turnLeft = this.mode === "turn" ? PVP_TURN_SECONDS : PVP_REALTIME_SECONDS;
+    this.turnSeconds = this.settings.turnSeconds;
+    this.turnLeft = this.mode === "turn" ? this.turnSeconds : PVP_REALTIME_SECONDS;
     this.time = 0;
     this.battleTime = 0;
     this.wind = this._rollWind();
@@ -248,7 +251,7 @@ export class BattleCore {
 
     // buff / 位移类技能：直接生效，不发射投射物（与单机 firePlayer 一致）
     if (weapon.kind === "buff") {
-      this._applyBuff(weapon, u);
+      this._applyBuff(weapon, u, angle, power);
       this.effects.push({
         type: "shot", team, index: u.index, weapon: id,
         x: round1(u.x), y: round1(u.y - 44), angle: round2(angle), power: round2(power), buff: true,
@@ -342,11 +345,13 @@ export class BattleCore {
 
     if (this.mode === "turn") {
       if (this.phase === "aim") {
-        this.turnLeft -= step;
-        if (this.turnLeft <= 0) {
-          this.turnLeft = 0;
-          this._autoSkip(this.turnTeam);
-          return;
+        if (this.turnSeconds > 0) {
+          this.turnLeft -= step;
+          if (this.turnLeft <= 0) {
+            this.turnLeft = 0;
+            this._autoSkip(this.turnTeam);
+            return;
+          }
         }
         this._updateMovement(step);
       }
@@ -1311,7 +1316,7 @@ export class BattleCore {
   }
 
   // ------------------------------------------------------------ Buff / 补天术
-  _applyBuff(w, caster) {
+  _applyBuff(w, caster, angle = 0, power = 0.8) {
     const allies = this.units.filter((u) => u.alive && u.team === caster.team);
     if (w.buffType === "shield") {
       for (const u of allies) {
@@ -1326,13 +1331,12 @@ export class BattleCore {
         this.effects.push({ type: "buff", x: round1(u.x), y: round1(u.y - 40), team: u.team, color: "#6affa8", text: "回春" });
       }
     } else if (w.buffType === "teleport") {
-      const dir = caster.facing;
-      const tx = clamp(caster.x + dir * 200, 40, W - 40);
-      const gy = this.terrain.surfaceBelow(tx, 0);
-      if (gy !== null) {
+      // 瞬移：角度定方向、力度定距离，落点与单机共用 teleportLanding
+      const target = teleportLanding(caster.x, angle, power, this.terrain, W);
+      if (target) {
         this.effects.push({ type: "teleport", x: round1(caster.x), y: round1(caster.y - 30), team: caster.team });
-        caster.x = tx;
-        caster.y = gy;
+        caster.x = target.x;
+        caster.y = target.y;
         caster.vy = 0;
         caster.vx = 0;
         caster.onGround = true;
@@ -1404,7 +1408,7 @@ export class BattleCore {
     this.turnTeam = 1 - finishedTeam;
     this.activeUnit(this.turnTeam);
     this.moveBudget = PVP_MAX_MOVE;
-    this.turnLeft = PVP_TURN_SECONDS;
+    this.turnLeft = this.turnSeconds;
     this.wind = this._rollWind();
     for (const u of this.units) {
       if (u.team === this.turnTeam) u.fired = false;
@@ -1417,7 +1421,7 @@ export class BattleCore {
     if (this.mend && finishedTeam !== this.mend.team) this._rewindMend();
     this.effects.push({
       type: "turn", team: this.turnTeam, turnNo: this.turnNo,
-      actionNo: this.actionNo, wind: this.wind, turnLeft: PVP_TURN_SECONDS,
+      actionNo: this.actionNo, wind: this.wind, turnLeft: this.turnSeconds,
       moveBudget: PVP_MAX_MOVE,
     });
     this._checkActionLimit();
@@ -1532,7 +1536,9 @@ export class BattleCore {
       turnTeam: this.turnTeam,
       turnNo: this.turnNo,
       actionNo: this.actionNo,
-      turnLeft: round1(this.mode === "turn" ? this.turnLeft : (PVP_REALTIME_SECONDS - this.battleTime)),
+      turnLeft: this.mode === "turn"
+        ? (this.turnSeconds > 0 ? round1(this.turnLeft) : -1)
+        : (PVP_REALTIME_SECONDS - this.battleTime),
       moveBudget: Math.round(this.moveBudget),
       wind: this.wind,
       overtime: this.overtime,

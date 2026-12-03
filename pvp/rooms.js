@@ -13,7 +13,7 @@ import { randomInt } from "node:crypto";
 import { BattleCore } from "../site/stone-wars/js/core/battle-core.js";
 import { WEAPONS } from "../site/stone-wars/js/levels.js";
 import {
-  PVP_ERAS, PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN,
+  PVP_ERAS, PVP_MAPS, PVP_RECONNECT_REALTIME, PVP_RECONNECT_TURN, PVP_TURN_SECONDS,
   normalizeRoomSettings, pvpMapsForEra, pvpWeaponPool,
 } from "../site/stone-wars/js/core/pvp-config.js";
 import { SNAPSHOT_EVERY, TICK_MS } from "./config.js";
@@ -448,6 +448,7 @@ export class RoomManager {
       mapKey: "",
       weapons: room.era === "random" ? [] : pvpWeaponPool(room.era),
       unitCount: 3,
+      turnSeconds: PVP_TURN_SECONDS,
     };
     room.hostId = a.userId;
     for (const [entry, team] of [[a, 0], [b, 1]]) {
@@ -559,6 +560,7 @@ export class RoomManager {
       mapKey: room.map.key,
       weapons: weapons.length ? allowed.filter((id) => weapons.includes(id)) : [...allowed],
       unitCount: Math.max(1, Math.min(5, Math.round(Number(settings.unitCount) || 3))),
+      turnSeconds: Number(settings.turnSeconds) === 0 ? 0 : PVP_TURN_SECONDS,
     };
     room.era = finalSettings.era;
     room.settings = finalSettings;

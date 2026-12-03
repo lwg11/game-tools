@@ -335,6 +335,50 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("场景主题覆盖丰富", themes.size >= 10, String(themes.size));
 }
 
+// 18. 房间回合限时：可设为不限时
+{
+  const unlimited = normalizeRoomSettings({ era: "stone", turnSeconds: 0 }, "stone");
+  check("房间可不限时", unlimited.ok && unlimited.settings.turnSeconds === 0, JSON.stringify(unlimited.settings));
+  const invalid = normalizeRoomSettings({ era: "stone", turnSeconds: 15 }, "stone");
+  check("非法限时回到 30 秒", invalid.ok && invalid.settings.turnSeconds === 30, JSON.stringify(invalid.settings));
+
+  const map = PVP_MAPS.find((m) => m.era === "stone");
+  const base = { mode: "turn", map, seed: 21, names: ["甲", "乙"] };
+  const off = new BattleCore({ ...base, settings: { era: "stone", weapons: ["spear"], unitCount: 2, turnSeconds: 0 } });
+  for (let i = 0; i < 950; i++) off.tick(1 / 30);
+  check("不限时不会自动跳过", off.turnTeam === 0 && off.phase === "aim", `${off.turnTeam}/${off.phase}`);
+  check("不限时快照标记", off.snapshot().turnLeft === -1, String(off.snapshot().turnLeft));
+
+  const on = new BattleCore({ ...base, settings: { era: "stone", weapons: ["spear"], unitCount: 2 } });
+  for (let i = 0; i < 950; i++) on.tick(1 / 30);
+  check("默认 30 秒仍会自动跳过", on.turnTeam === 1, String(on.turnTeam));
+}
+
+// 19. 瞬移：落点由瞄准角度与力度决定（单机/联机共用公式）
+{
+  const map = PVP_MAPS.find((m) => m.era === "cultivation");
+  const make = () => new BattleCore({
+    mode: "turn", map, seed: 31, names: ["甲", "乙"],
+    settings: { era: "cultivation", weapons: ["teleport"], unitCount: 2 },
+  });
+  const right = make();
+  const u1 = right.activeUnit(0);
+  u1.x = 300;
+  u1.y = right.terrain.surfaceBelow(300, 0) ?? u1.y;
+  const r = right.fire(0, { weapon: "teleport", angle: 0, power: 1 });
+  check("瞬移向右开火成功", r.ok, JSON.stringify(r));
+  check("瞬移距离随力度变化（向右）", Math.abs(u1.x - 680) < 2, String(u1.x));
+  check("瞬移落在地表", Math.abs(u1.y - (right.terrain.surfaceBelow(u1.x, 0) ?? u1.y)) < 1, `${u1.x},${u1.y}`);
+
+  const left = make();
+  const u2 = left.activeUnit(0);
+  u2.x = 700;
+  u2.y = left.terrain.surfaceBelow(700, 0) ?? u2.y;
+  const r2 = left.fire(0, { weapon: "teleport", angle: Math.PI, power: 1 });
+  check("瞬移向左开火成功", r2.ok, JSON.stringify(r2));
+  check("瞬移方向由瞄准决定（向左）", Math.abs(u2.x - 320) < 2, String(u2.x));
+}
+
 console.log(`\nPvP 核心测试：${passed} 通过，${failures.length} 失败`);
 if (failures.length) {
   for (const f of failures) console.error(" ✗ " + f);

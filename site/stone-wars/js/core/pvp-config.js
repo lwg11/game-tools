@@ -155,6 +155,8 @@ export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {
   let unitCount = Number(input.unitCount);
   if (!Number.isInteger(unitCount)) unitCount = PVP_UNIT_COUNT;
   unitCount = Math.max(PVP_UNIT_MIN, Math.min(PVP_UNIT_MAX, unitCount));
+  // 回合限时：0 = 不限时，其余一律回到默认 30 秒
+  const turnSeconds = Number(input.turnSeconds) === 0 ? 0 : PVP_TURN_SECONDS;
   return {
     ok: true,
     settings: {
@@ -162,6 +164,7 @@ export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {
       mapKey,
       weapons,
       unitCount,
+      turnSeconds,
     },
   };
 }

@@ -12,7 +12,7 @@ import { icon, toast } from "../../assets/js/ui.js";
 import { audio } from "../../assets/js/audio.js";
 import { isCrazy, applyBodyMode } from "../../assets/js/mode.js";
 import { ENEMY_TYPES, ERAS, ERA_WEAPONS, LEVELS, THEMES, WEAPONS, WEAPON_ORDER, STAGE_WEAPONS, CULTIVATION_STAGES, ammoFor, getEndlessLevel, getEndlessEra, getEra, getLevel, stageIndexOf, stageNameOf, weaponsForLevel } from "./levels.js";
-import { H, TAU, W, clamp, rand } from "./common.js";
+import { H, TAU, W, clamp, rand, teleportLanding } from "./common.js";
 import { Sfx } from "./sfx.js";
 import { Projectile, Unit } from "./entities.js";
 import { Terrain, mulberry32 } from "./terrain.js";
@@ -875,14 +875,12 @@ if (u) u.jump(this._moveDir());
       this.sfx.shoot("heal");
       this._showBanner("回春术", `全体友军持续回血 ${w.buffDur} 秒`, true);
     } else if (w.buffType === "teleport") {
-      // 瞬移：向瞄准方向瞬移一段距离
-      const dir = caster.facing;
-      const tx = clamp(caster.x + dir * 200, 40, W - 40);
-      const gy = this.terrain.surfaceBelow(tx, 0);
-      if (gy !== null) {
+      // 瞬移：沿瞄准方向位移，落点由瞄准角度与力度决定（与联机共用公式）
+      const target = teleportLanding(caster.x, this.aim.angle, this.aim.power, this.terrain, W);
+      if (target) {
         this.spawnParticles(caster.x, caster.y - 30, 16, "#6fe8ff", "spark");
-        caster.x = tx;
-        caster.y = gy;
+        caster.x = target.x;
+        caster.y = target.y;
         caster.vy = 0;
         caster.onGround = true;
         this.spawnParticles(caster.x, caster.y - 30, 16, "#6fe8ff", "spark");
@@ -2472,7 +2470,8 @@ document.getElementById("hudLevel").textContent = this.level.endless
     this._drawSkyBolts(ctx);
     this._drawSwordFormation(ctx);
 
-    if (this.phase === "aim" && (this.aim.active || this.aim.locked)) this._drawPlayerAim(ctx);
+    const teleportSelected = WEAPONS[this.selectedWeapon]?.buffType === "teleport";
+    if (this.phase === "aim" && (this.aim.active || this.aim.locked || teleportSelected)) this._drawPlayerAim(ctx);
     if (this.phase === "aim") this._drawEnemyAims(ctx);
 
     this._drawGlows(ctx);
@@ -2656,10 +2655,39 @@ document.getElementById("hudLevel").textContent = this.level.endless
     if (!u) return;
     const w = WEAPONS[this.selectedWeapon];
     if ((this.ammo[this.selectedWeapon] || 0) <= 0) return;
+    const isTeleport = w.buffType === "teleport";
     const ox = u.x;
     const oy = u.y - 44;
-    const pts = this._previewPath(ox, oy, this.aim.angle, this.aim.power, w, 0);
+    const pts = isTeleport ? [] : this._previewPath(ox, oy, this.aim.angle, this.aim.power, w, 0);
     ctx.save();
+    if (isTeleport) {
+      // 瞬移：虚线与落点标记，角度定方向、力度定距离
+      const target = teleportLanding(u.x, this.aim.angle, this.aim.power, this.terrain, W);
+      if (target) {
+        ctx.strokeStyle = "#6fe8ff";
+        ctx.globalAlpha = 0.8;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(u.x, u.y - 44);
+        ctx.lineTo(target.x, target.y - 24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y - 24, 15, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y - 24, 5, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = "#bff6ff";
+        ctx.font = '700 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("瞬移落点", target.x, target.y - 46);
+      }
+    } else {
     // 先画一条很淡的引导线，再叠加强调点，手机上也能看清落点
     ctx.strokeStyle = w.color;
     ctx.globalAlpha = 0.26;
@@ -2696,6 +2724,7 @@ document.getElementById("hudLevel").textContent = this.level.endless
       ctx.moveTo(end.x, end.y + 6);
       ctx.lineTo(end.x, end.y + 14);
       ctx.stroke();
+    }
     }
     // 力度条
     const bw = 54;

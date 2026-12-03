@@ -12,6 +12,7 @@ import { Projectile } from "../projectile.js";
 import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
 import { weaponIcon } from "../icons.js";
 import { PVP_SPAWNS, PVP_UNIT_HP, pvpWeaponPool } from "../core/pvp-config.js";
+import { teleportLanding } from "../common.js";
 import { drawHeldWeapon } from "../weapon-art.js";
 import { SWORD_VIOLET, drawSwordShape } from "../cultivation.js";
 import { toast } from "../../../assets/js/ui.js";
@@ -105,6 +106,8 @@ export class PvpBattleView {
     this.you = Number(data.you) || 0;
     // 视角统一：无论自己是哪一方，我方永远显示在左侧
     this.flip = this.you === 1;
+    // 默认朝向对手（瞬移等技能在未拖动时也能看到正确方向的落点预览）
+    this.aim.angle = this.flip ? -Math.PI + 0.6 : -0.6;
     this.map = data.map;
     this.room = data.room || this.room;
     this.result = null;
@@ -602,7 +605,7 @@ export class PvpBattleView {
     const modeLabel = document.getElementById("pvpModeLabel");
     const turnNo = document.getElementById("pvpTurnNo");
     if (this.mode === "turn") {
-      timer.textContent = `${Math.max(0, Math.ceil(s.turnLeft))}s`;
+      timer.textContent = s.turnLeft < 0 ? "不限时" : `${Math.max(0, Math.ceil(s.turnLeft))}s`;
       if (s.phase === "flying") modeLabel.textContent = "弹道结算";
       else if (s.phase === "over") modeLabel.textContent = "对局结束";
       else modeLabel.textContent = s.turnTeam === this.you ? "你的回合" : "对方回合";
@@ -806,8 +809,9 @@ export class PvpBattleView {
     this._drawSwordRainFx(ctx);
     this._drawSkyBoltFx(ctx);
     this._drawFormationFx(ctx);
-    // 瞄准预览与力度轮盘（与单机一致：只在拖动瞄准时显示）
-    if (this._canAct() && this.aim.active) this._drawPlayerAim(ctx);
+    // 瞄准预览与力度轮盘（与单机一致：拖动时显示；瞬移常驻落点预览）
+    const teleportAim = WEAPONS[this.selectedWeapon]?.buffType === "teleport";
+    if (this._canAct() && (this.aim.active || teleportAim)) this._drawPlayerAim(ctx);
     this._drawGlows(ctx);
     // 粒子（与单机一致：烟雾先画，火光/火星使用加色混合）
     const ordered = this.particles.slice().sort((a, b) => (a.kind === "smoke" ? 0 : 1) - (b.kind === "smoke" ? 0 : 1));
@@ -956,10 +960,39 @@ export class PvpBattleView {
     const su = this.state?.units?.find((x) => x.i === u.team * this.unitCount + u.index);
     const ammo = su?.ammo?.[this.selectedWeapon];
     if (typeof ammo === "number" && ammo <= 0) return;
+    const isTeleport = w.buffType === "teleport";
     const ox = u.x;
     const oy = u.y - 44;
-    const pts = this._previewPath(ox, oy, this.aim.angle, this.aim.power, w, this.you);
+    const pts = isTeleport ? [] : this._previewPath(ox, oy, this.aim.angle, this.aim.power, w, this.you);
     ctx.save();
+    if (isTeleport) {
+      // 瞬移：虚线与落点标记，角度定方向、力度定距离
+      const target = teleportLanding(u.x, this.aim.angle, this.aim.power, this.terrain, W);
+      if (target) {
+        ctx.strokeStyle = "#6fe8ff";
+        ctx.globalAlpha = 0.8;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(u.x, u.y - 44);
+        ctx.lineTo(target.x, target.y - 24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y - 24, 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y - 24, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = "#bff6ff";
+        ctx.font = '700 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = "center";
+        this._txt(ctx, "瞬移落点", target.x, target.y - 46);
+      }
+    } else {
     // 引导线 + 强调点，手机上也能看清落点
     ctx.strokeStyle = w.color || "#ffd27c";
     ctx.globalAlpha = 0.26;
@@ -996,6 +1029,7 @@ export class PvpBattleView {
       ctx.moveTo(end.x, end.y + 6);
       ctx.lineTo(end.x, end.y + 14);
       ctx.stroke();
+    }
     }
     // 力度条
     const bw = 54;
