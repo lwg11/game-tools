@@ -367,6 +367,7 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   u1.y = right.terrain.surfaceBelow(300, 0) ?? u1.y;
   const r = right.fire(0, { weapon: "teleport", angle: 0, power: 1 });
   check("瞬移向右开火成功", r.ok, JSON.stringify(r));
+  check("瞬移进入回合冷却", right.turnCooldownLeft(u1, "teleport") >= 2, String(right.turnCooldownLeft(u1, "teleport")));
   check("瞬移距离随力度变化（向右）", Math.abs(u1.x - 680) < 2, String(u1.x));
   check("瞬移落在地表", Math.abs(u1.y - (right.terrain.surfaceBelow(u1.x, 0) ?? u1.y)) < 1, `${u1.x},${u1.y}`);
 

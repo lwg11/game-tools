@@ -217,9 +217,9 @@ export const WEAPONS = {
   // 元婴期：神识强大
   teleport: {
     id: "teleport", name: "瞬移", short: "瞬", era: "cultivation", kind: "buff",
-    desc: "瞬间移动到指定位置，躲避攻击",
+    desc: "瞬间移动到指定位置，躲避攻击；用一次后冷却 2 回合",
     color: "#6fe8ff", speed: 0, gravity: 0, damage: 0, blast: 0,
-    cooldown: 5, icon: "teleport", realm: "元婴", buffType: "teleport",
+    cooldown: 5, turnCooldown: 2, icon: "teleport", realm: "元婴", buffType: "teleport",
   },
   poisonmist: {
     id: "poisonmist", name: "毒雾术", short: "毒", era: "cultivation", kind: "poisoncloud",
