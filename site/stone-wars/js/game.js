@@ -189,7 +189,10 @@ class StoneWars {
     });
     $("nextBtn").addEventListener("click", () => {
       if (!this.level) return;
-      if (this.level.endless) { this.startLevel(0); return; }
+      if (this.level.endless) {
+        this.startLevel(0, { wave: Number(this.result?.resumeWave) || 1 });
+        return;
+      }
       const next = this.level.id + 1;
       if (next <= LEVELS.length) this.startLevel(next);
       else this.startLevel(0);
@@ -437,9 +440,22 @@ if (u) u.jump(this._moveDir());
   }
 
   // ------------------------------------------------------------ 开局
-  startLevel(id) {
+  startLevel(id, options = {}) {
     this._hideScreens();
     this.level = id === 0 ? getEndlessLevel() : getLevel(id);
+    // 无尽模式可从失败波次继续：按目标波次初始化时代、场景与武器
+    const resumeWave = id === 0 ? clamp(Math.floor(Number(options.wave) || 0), 0, 999) : 0;
+    if (resumeWave > 0) {
+      const cfg = getEndlessEra(resumeWave);
+      this.level.era = cfg.era;
+      this.level.theme = cfg.theme;
+      this.level.ai = cfg.ai;
+      this.level.windMax = cfg.windMax;
+      const stages = STAGE_WEAPONS[cfg.era];
+      this.level.weapons = (stages && stages[stages.length - 1]) || ERA_WEAPONS[cfg.era] || ERA_WEAPONS.stone;
+      // 从检查点继续时不再生成开局的第 0 波敌人，直接等待目标波次刷新
+      this.level.enemies = [];
+    }
     this.era = getEra(this.level.era || "stone");
     this.theme = THEMES[this.level.theme] || THEMES.dawn;
     this.terrain = new Terrain(this.level);
@@ -484,9 +500,10 @@ if (u) u.jump(this._moveDir());
     this.weaponReadyAt = {};
     this.weaponTurnLock = {};
     this.windTimer = rand(6, 9);
-    this.endlessWave = 0;
+    this.endlessWave = resumeWave > 0 ? resumeWave - 1 : 0;
     this.endlessWaveTimer = this.level.endless ? 3 : 0;
-    this.endlessCleared = false;
+    // 从检查点继续时，不触发上一波的清场回血/补弹
+    this.endlessCleared = resumeWave > 0;
     this.endlessBest = Number(this.store.state.endlessBest) || 0;
     this.cheatOpen = false;
     document.getElementById("cheatScreen").classList.remove("show");
@@ -553,6 +570,9 @@ if (u) u.jump(this._moveDir());
     this._clearTimers();
     this.sfx.ensure();
     this._beginPlayerTurn();
+    if (resumeWave > 0) {
+      this._showBanner(`继续挑战 · 第 ${resumeWave} 波`, "队伍已整备，准备迎战", 2.0);
+    }
     if (this.cheatRealtime) this._syncRealtimeMode(true);
   }
 
@@ -2129,7 +2149,7 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     } else {
       this.sfx.lose();
     }
-    this.result = { win, stars, alive, reason, isEndless };
+    this.result = { win, stars, alive, reason, isEndless, resumeWave: isEndless ? Math.max(1, this.endlessWave) : 0 };
     this._showResult(win, stars, alive, reason, newRecord, isEndless);
     this._refreshFireButton();
     this._updateHUD();
@@ -2147,18 +2167,18 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
       ? "无限模式结束"
       : (win ? "胜利！" : "战败");
     $("resultTitle").style.color = win ? "#ffe0ad" : "#ff9c8f";
+    const shownWave = Math.max(1, this.endlessWave);
     $("resultSub").textContent = isEndless
-      ? `坚持到第 ${this.endlessWave} 波 · 历史最佳 ${this.endlessBest} 波`
+      ? `坚持到第 ${shownWave} 波 · 历史最佳 ${this.endlessBest} 波`
       : `第 ${this.level.id} 关 · ${this.level.name}`;
     $("statTurns").textContent = `${this.turnNo}`;
     $("statAlive").textContent = `${alive}/${this.players.length}`;
-    $("statStars").textContent = isEndless ? `${this.endlessWave} 波` : win ? `${stars}★` : "0★";
+    $("statStars").textContent = isEndless ? `${shownWave} 波` : win ? `${stars}★` : "0★";
     const starLabel = $("statStars").parentElement.querySelector("span");
     if (starLabel) starLabel.textContent = isEndless ? "坚持波数" : "获得星星";
     let note = "";
     if (isEndless) {
-      note = `你坚持到了第 ${this.endlessWave} 波 · 历史最佳 ${this.endlessBest} 波`;
-      if (newRecord) note += " · 新纪录";
+      note = newRecord ? "新纪录 · 可从该波继续，也可从第 1 波重新挑战" : "可从该波继续，也可从第 1 波重新挑战";
     } else if (win) {
       if (stars === 3) note = "三星达成：全员存活，并在目标回合内结束战斗";
       else if (newRecord) note = "新纪录已保存";
@@ -2170,15 +2190,16 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     $("resultNote").textContent = note;
     const next = $("nextBtn");
     if (isEndless) {
-      // 无尽模式：无论胜负都显示「再来一次」
+      // 无尽模式失败后可选择从当前波继续，或从头重新挑战
       next.style.display = "";
-      next.textContent = "再来一次";
+      next.textContent = `继续第 ${this.result?.resumeWave || shownWave} 波`;
     } else if (win) {
       next.style.display = "";
       next.textContent = this.level.id < LEVELS.length ? "下一关" : "无限模式";
     } else {
       next.style.display = "none";
     }
+    $("retryBtn").textContent = isEndless ? "重新挑战" : "再来一次";
     document.getElementById("resultScreen").classList.add("show");
   }
 
