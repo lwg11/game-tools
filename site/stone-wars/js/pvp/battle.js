@@ -533,6 +533,8 @@ export class PvpBattleView {
 
     window.addEventListener("keydown", (e) => {
       if (this.root.hidden) return;
+      const typing = ["INPUT", "TEXTAREA"].includes(e.target?.tagName);
+      if (typing) return;
       if (["a", "arrowleft"].includes(e.key.toLowerCase())) this._sendMove(this.flip ? 1 : -1);
       else if (["d", "arrowright"].includes(e.key.toLowerCase())) this._sendMove(this.flip ? -1 : 1);
       else if (["w", "arrowup", " "].includes(e.key.toLowerCase())) {
@@ -553,6 +555,7 @@ export class PvpBattleView {
     });
     window.addEventListener("keyup", (e) => {
       if (this.root.hidden) return;
+      if (["INPUT", "TEXTAREA"].includes(e.target?.tagName)) return;
       if (["a", "arrowleft", "d", "arrowright"].includes(e.key.toLowerCase())) this._sendMove(0);
     });
   }

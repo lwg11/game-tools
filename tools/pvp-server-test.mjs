@@ -282,6 +282,42 @@ try {
   wsA.send(JSON.stringify({ t: "room:leave" }));
   await take(msgsA, (m) => m.t === "battle:end", 8000).catch(() => null);
 
+  // 房间聊天：广播、进房历史、长度裁剪与限流
+  stage = "房间聊天";
+  // 清掉机器人房间遗留的状态消息，避免拿到旧房间码
+  for (let i = msgsA.length - 1; i >= 0; i--) {
+    if (msgsA[i].t === "room:state") msgsA.splice(i, 1);
+  }
+  wsA.send(JSON.stringify({ t: "room:create", mode: "turn", settings: { era: "stone" } }));
+  const chatRoom = await take(
+    msgsA,
+    (m) => m.t === "room:state" && m.room?.code && m.room.code !== code,
+    8000,
+  );
+  wsA.send(JSON.stringify({ t: "chat:send", text: "你好\n<吃我一矛>" }));
+  const chatA = await take(msgsA, (m) => m.t === "chat:message", 5000);
+  check("房主可发送聊天", chatA.text === "你好 <吃我一矛>", JSON.stringify(chatA));
+  check("聊天带发送者信息", chatA.from?.id === a.user.id && chatA.at > 0, JSON.stringify(chatA));
+
+  wsB.send(JSON.stringify({ t: "room:join", code: chatRoom.room.code }));
+  const historyB = await take(msgsB, (m) => m.t === "chat:history", 5000).catch(() => null);
+  check("进房收到聊天历史", Boolean(historyB?.messages?.some((m) => m.text === "你好 <吃我一矛>")), JSON.stringify(historyB));
+
+  wsB.send(JSON.stringify({ t: "chat:send", text: "  <b>收到</b>  " }));
+  const chatB = await take(msgsA, (m) => m.t === "chat:message" && m.from?.id === b.user.id, 5000);
+  check("聊天广播给对方", chatB.text === "<b>收到</b>", JSON.stringify(chatB));
+
+  await new Promise((r) => setTimeout(r, 900));
+  wsA.send(JSON.stringify({ t: "chat:send", text: "x".repeat(200) }));
+  const longChat = await take(msgsB, (m) => m.t === "chat:message" && m.text.startsWith("xxx"), 5000);
+  check("聊天超长被裁剪", longChat.text.length === 120, String(longChat.text.length));
+
+  wsA.send(JSON.stringify({ t: "chat:send", text: "又一条" }));
+  const tooFast = await take(msgsA, (m) => m.t === "error" && /太快/.test(m.message), 3000).catch(() => null);
+  check("聊天发送限流生效", Boolean(tooFast), JSON.stringify(tooFast));
+  wsA.send(JSON.stringify({ t: "room:leave" }));
+  wsB.send(JSON.stringify({ t: "room:leave" }));
+
   // 同账号第二个连接踢掉旧连接
   stage = "同账号互踢";
   const wsA2 = await connect(url, a.cookie);

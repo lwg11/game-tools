@@ -9,10 +9,11 @@ import { initAccount, account } from "../../../assets/js/account.js";
 import { toast } from "../../../assets/js/ui.js";
 import { pvpRank, PVP_ERAS, pvpEraName, pvpMapsForEra, pvpWeaponPool, PVP_TURN_SECONDS, PVP_UNIT_MIN, PVP_UNIT_MAX } from "../core/pvp-config.js";
 import { WEAPONS } from "../levels.js";
-import { PvpBattleView } from "./battle.js?v=13";
+import { PvpBattleView } from "./battle.js?v=14";
 
 const PVP_BASE = "/games/api/pvp";
 const ROOM_KEY = "sw_pvp_room";
+const CHAT_MAX = 50;
 
 const $ = (id) => document.getElementById(id);
 const S = {
@@ -31,6 +32,10 @@ const S = {
   roomCode: null,
   battle: null,
   result: null,
+  chat: [],
+  chatRoom: null,
+  chatOpen: false,
+  chatUnread: 0,
   ignoreEnd: false,
   started: false,
 };
@@ -335,6 +340,16 @@ function handleMessage(msg) {
     case "room:rematch":
       if (msg.waiting) toast("等待对手确认再来一局…");
       break;
+    case "chat:message":
+      appendChat(msg);
+      break;
+    case "chat:history":
+      S.chat = (msg.messages || []).slice(-CHAT_MAX);
+      if (!S.chatRoom) S.chatRoom = S.roomCode || S.room?.code || null;
+      S.chatUnread = 0;
+      updateChatBadge();
+      renderChats(true);
+      break;
     case "room:closed":
       clearRoom();
       hideRoomModal();
@@ -465,12 +480,110 @@ function setEra(era) {
   renderEraChips();
 }
 
+// ---------------------------------------------------------------- 聊天
+function chatTime(at) {
+  const d = new Date(at || Date.now());
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function renderChatList(el, forceBottom = false) {
+  if (!el) return;
+  const stick = forceBottom || el.clientHeight === 0
+    || el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  el.textContent = "";
+  if (!S.chat.length) {
+    const empty = document.createElement("div");
+    empty.className = "pvp-chat-empty";
+    empty.textContent = "还没有消息，打个招呼吧";
+    el.appendChild(empty);
+    return;
+  }
+  for (const msg of S.chat.slice(-CHAT_MAX)) {
+    const row = document.createElement("div");
+    row.className = "pvp-chat-line";
+    if (msg.from?.id === S.me?.id) row.classList.add("me");
+    const name = document.createElement("b");
+    name.textContent = msg.from?.name || "玩家";
+    const text = document.createElement("span");
+    text.textContent = msg.text || "";
+    const time = document.createElement("time");
+    time.textContent = chatTime(msg.at);
+    row.append(name, text, time);
+    el.appendChild(row);
+  }
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+
+function renderChats(forceBottom = false) {
+  renderChatList($("pvpRoomChatList"), forceBottom);
+  renderChatList($("pvpChatList"), forceBottom);
+}
+
+function updateChatBadge() {
+  const badge = $("pvpChatBadge");
+  if (!badge) return;
+  badge.textContent = S.chatUnread > 99 ? "99+" : String(S.chatUnread);
+  badge.hidden = !S.chatUnread;
+}
+
+function appendChat(msg) {
+  if (!msg || typeof msg.text !== "string") return;
+  S.chat.push(msg);
+  if (S.chat.length > CHAT_MAX) S.chat.splice(0, S.chat.length - CHAT_MAX);
+  renderChats();
+  if (S.battle && !S.battle.root.hidden && !S.chatOpen && msg.from?.id !== S.me?.id) {
+    S.chatUnread += 1;
+    updateChatBadge();
+  }
+}
+
+function resetChat(code) {
+  S.chat = [];
+  S.chatRoom = code || null;
+  S.chatUnread = 0;
+  updateChatBadge();
+  renderChats(true);
+}
+
+function openBattleChat(focus = false) {
+  if (!S.battle || S.battle.root.hidden) return;
+  show($("pvpChatPanel"), true);
+  S.chatOpen = true;
+  S.chatUnread = 0;
+  updateChatBadge();
+  renderChatList($("pvpChatList"), true);
+  if (focus) setTimeout(() => $("pvpChatInput")?.focus(), 20);
+}
+
+function closeBattleChat() {
+  S.chatOpen = false;
+  show($("pvpChatPanel"), false);
+}
+
+function toggleBattleChat() {
+  if (S.chatOpen) closeBattleChat();
+  else openBattleChat(true);
+}
+
+function sendChat(raw, input) {
+  const text = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!text) return;
+  if (!wsReady) return toast("正在连接对战服务，请稍候");
+  if (!S.room) return toast("你不在房间中");
+  wsSend({ t: "chat:send", text });
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+}
+
 // ---------------------------------------------------------------- 房间
 function renderRoom(room) {
   if (!room) return;
   S.room = room;
   S.roomCode = room.code;
   sessionStorage.setItem(ROOM_KEY, room.code);
+  if (S.chatRoom !== room.code) resetChat(room.code);
   if (room.status === "playing") {
     hideRoomModal();
     return;
@@ -626,6 +739,7 @@ function clearRoom() {
   S.room = null;
   S.roomCode = null;
   sessionStorage.removeItem(ROOM_KEY);
+  resetChat(null);
 }
 
 function renderInviteSelect(room) {
@@ -861,6 +975,9 @@ function onBattleStart(msg) {
   if (msg.room?.code) S.roomCode = msg.room.code;
   else if (S.room?.code) S.roomCode = S.room.code;
   if (S.roomCode) sessionStorage.setItem(ROOM_KEY, S.roomCode);
+  closeBattleChat();
+  S.chatUnread = 0;
+  updateChatBadge();
   const battle = ensureBattle();
   battle.begin({ ...msg, room: S.room || msg.room });
   battle.setRoom(S.room || msg.room);
@@ -872,6 +989,9 @@ function onBattleResume(msg) {
   hideRoomModal();
   S.ignoreEnd = false;
   S.room = msg.room || S.room;
+  closeBattleChat();
+  S.chatUnread = 0;
+  updateChatBadge();
   const battle = ensureBattle();
   battle.begin({ ...msg, room: msg.room });
   battle.setRoom(msg.room || S.room);
@@ -1015,6 +1135,31 @@ function bindUi() {
     wsSend({ t: "room:leave" });
     clearRoom();
     hideRoomModal();
+  });
+  $("pvpRoomChatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $("pvpRoomChatInput");
+    sendChat(input.value, input);
+  });
+  $("pvpChatBtn").addEventListener("click", toggleBattleChat);
+  $("pvpChatClose").addEventListener("click", closeBattleChat);
+  $("pvpChatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $("pvpChatInput");
+    sendChat(input.value, input);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!S.battle || S.battle.root.hidden) return;
+    if (e.key === "Escape" && S.chatOpen) {
+      closeBattleChat();
+      return;
+    }
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      openBattleChat(true);
+    }
   });
   $("pvpReadyBtn").addEventListener("click", () => {
     const self = S.room?.players.find((p) => p.id === S.me?.id);

@@ -24,6 +24,9 @@ const QUEUE_ERAS = new Set(["random", ...PVP_ERAS.filter((e) => e.id !== "random
 const QUEUE_MAX_WAIT = 45;
 const ROOM_WAIT_TIMEOUT = 5 * 60 * 1000;
 const ROOM_OVER_TIMEOUT = 2 * 60 * 1000;
+const CHAT_MAX_LEN = 120;
+const CHAT_HISTORY = 50;
+const CHAT_INTERVAL = 800;
 
 function jsonSafe(obj) {
   return obj;
@@ -118,6 +121,9 @@ export class RoomManager {
     this.userRoom.set(ws.user.id, room);
     this.deps.onStatus(ws.user.id, "room");
     this._broadcastRoom(room);
+    if (room.chat.length) {
+      this._send(ws, { t: "chat:history", messages: room.chat.slice(-CHAT_HISTORY) });
+    }
   }
 
   /** 房主添加机器人陪练：没有好友时也能立即开局（友谊赛、不计分） */
@@ -271,6 +277,9 @@ export class RoomManager {
     player.ws = ws;
     this.userRoom.set(ws.user.id, room);
     this.deps.onStatus(ws.user.id, room.status === "playing" ? "battle" : "room");
+    if (room.chat.length) {
+      this._send(ws, { t: "chat:history", messages: room.chat.slice(-CHAT_HISTORY) });
+    }
     if (room.status === "playing" && room.core) {
       this._send(ws, {
         t: "battle:resume",
@@ -285,6 +294,40 @@ export class RoomManager {
       this._sendRoomExcept(room, ws.user.id, { t: "opponent:online" });
     } else {
       this._send(ws, { t: "room:state", room: this._state(room) });
+    }
+  }
+
+  // ------------------------------------------------------------ 聊天
+  /** 房间内聊天：服务端裁剪长度、过滤控制字符并限流，广播给房间内所有在线玩家 */
+  sendChat(ws, raw) {
+    const room = this.userRoom.get(ws.user.id);
+    if (!room) return this._err(ws, "你不在房间中");
+    if (room.closed || room.status === "over") return this._err(ws, "对局已结束");
+    const player = room.players.find((p) => p.userId === ws.user.id);
+    if (!player) return this._err(ws, "你不在这个房间");
+    const text = String(raw == null ? "" : raw)
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, CHAT_MAX_LEN);
+    if (!text) return;
+    const now = Date.now();
+    if (now - (player.chatAt || 0) < CHAT_INTERVAL) {
+      return this._err(ws, "发送太快，请稍后再试");
+    }
+    player.chatAt = now;
+    const payload = {
+      t: "chat:message",
+      from: { id: player.userId, name: player.name },
+      team: player.team,
+      text,
+      at: now,
+    };
+    room.chat.push(payload);
+    if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
+    room.lastAt = now;
+    for (const p of room.players) {
+      if (p.ws) this._send(p.ws, payload);
     }
   }
 
@@ -517,6 +560,7 @@ export class RoomManager {
       createdAt: Date.now(),
       lastAt: Date.now(),
       rematch: new Set(),
+      chat: [],
       closed: false,
     };
     this.rooms.set(room.code, room);
@@ -542,6 +586,7 @@ export class RoomManager {
       connected: true,
       ws,
       disconnectTimer: null,
+      chatAt: 0,
     };
   }
 

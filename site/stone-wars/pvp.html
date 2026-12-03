@@ -9,7 +9,7 @@
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/css/base.css">
   <link rel="stylesheet" href="./style.css?v=2">
-  <link rel="stylesheet" href="./pvp.css?v=9">
+  <link rel="stylesheet" href="./pvp.css?v=10">
 </head>
 <body class="pvp-body">
   <div class="pvp-boot" id="pvpBoot">正在进入对战大厅…</div>
@@ -172,6 +172,19 @@
         <button class="pvp-x" id="pvpRoomClose" type="button" aria-label="离开房间">×</button>
       </div>
       <div class="pvp-room-players" id="pvpRoomPlayers"></div>
+      <div class="pvp-chat pvp-room-chat">
+        <div class="pvp-chat-head">
+          <b>房间聊天</b>
+          <span>仅房间内可见</span>
+        </div>
+        <div class="pvp-chat-list" id="pvpRoomChatList">
+          <div class="pvp-chat-empty">还没有消息，打个招呼吧</div>
+        </div>
+        <form class="pvp-chat-form" id="pvpRoomChatForm">
+          <input class="input" id="pvpRoomChatInput" maxlength="120" autocomplete="off" placeholder="说点什么…">
+          <button class="btn primary" type="submit">发送</button>
+        </form>
+      </div>
       <div class="pvp-room-settings" id="pvpRoomSettings">
         <div class="pvp-set-row pvp-set-row-dd">
           <div class="pvp-set-field">
@@ -302,6 +315,20 @@
         </button>
         <div class="weapon-list" id="pvpWeapons"></div>
       </div>
+      <button class="pvp-chat-btn" id="pvpChatBtn" type="button" aria-label="打开聊天">
+        聊天<span class="pvp-chat-badge" id="pvpChatBadge" hidden>0</span>
+      </button>
+      <div class="pvp-chat-panel" id="pvpChatPanel" hidden>
+        <div class="pvp-chat-head">
+          <b>对战聊天</b>
+          <button class="pvp-chat-close" id="pvpChatClose" type="button" aria-label="关闭聊天">×</button>
+        </div>
+        <div class="pvp-chat-list" id="pvpChatList"></div>
+        <form class="pvp-chat-form" id="pvpChatForm">
+          <input class="input" id="pvpChatInput" maxlength="120" autocomplete="off" placeholder="说点什么…">
+          <button class="btn primary" type="submit">发送</button>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -332,6 +359,6 @@
 
   <div class="pvp-toast" id="pvpToast" hidden></div>
 
-  <script type="module" src="./js/pvp/boot.js?v=13"></script>
+  <script type="module" src="./js/pvp/boot.js?v=14"></script>
 </body>
 </html>
