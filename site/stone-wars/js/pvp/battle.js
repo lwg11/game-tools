@@ -1524,7 +1524,7 @@ export class PvpBattleView {
     const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
     // 攻击区域上空先展开一圈阵图，剑从阵中缓缓探出（与单机一致）
     const arrayY = Math.max(62, groundAt(ev.x) - 250);
-    this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 3.3, seed: Math.random() * 10 });
+    this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 2.6, seed: Math.random() * 10 });
     this.swordFormation.push({
       tx: ev.x, x: ev.x, y: arrayY - 24, vy: 0, maxVy: 2000, accel: 6400, big: true, scale: 4.2, blast,
       emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
@@ -1638,10 +1638,6 @@ export class PvpBattleView {
       else if (s.delay > 0) alpha = 0;
       else if (s.emergeT > 0) alpha = clamp(0.15 + (1 - s.emergeT / (s.emergeMax || 1)) * 0.85, 0, 1);
       ctx.globalAlpha = alpha;
-      if (s.big) {
-        ctx.shadowColor = "#ff6a9a";
-        ctx.shadowBlur = 26;
-      }
       // 剑尖朝下，复用单机完整剑形（剑刃 + 剑格 + 剑柄 + 剑珠）
       ctx.rotate(Math.PI / 2);
       drawSwordShape(ctx, s.scale, SWORD_VIOLET);

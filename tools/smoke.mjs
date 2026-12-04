@@ -331,6 +331,18 @@ const SMOKE_TASKS = [
       g.spawnSwordFormation(420, 520, 1, 90, 120);
       g.spawnSkyLightning(520, 520, 0, 100, 160, 4);
       flushFrames(180);
+      // 疯狂模式：降龙十八掌双发也必须进入掌心蓄力
+      g.phase = "aim";
+      g.turnTeam = 0;
+      g.crazy = true;
+      g.weaponReadyAt = {};
+      g.weaponTurnLock = {};
+      g.ammo = { dragonpalm: 9 };
+      g.firePlayer(-0.4, 0.6);
+      if (!g.projectiles.some((p) => p.chargeT > 0)) {
+        throw new Error("疯狂模式降龙十八掌未进入蓄力");
+      }
+      flushFrames(60);
     },
   },
   {

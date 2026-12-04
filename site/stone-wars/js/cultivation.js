@@ -17,8 +17,6 @@ export function drawSwordShape(ctx, scale = 1, pal = null) {
   ctx.scale(scale, scale);
   // 剑刃（菱形，剑尖朝右）
   ctx.fillStyle = P.blade;
-  ctx.shadowColor = P.glow;
-  ctx.shadowBlur = 16;
   ctx.beginPath();
   ctx.moveTo(26, 0);       // 剑尖
   ctx.lineTo(6, -5);        // 刃口上
@@ -27,7 +25,6 @@ export function drawSwordShape(ctx, scale = 1, pal = null) {
   ctx.lineTo(6, 5);        // 刃口下
   ctx.closePath();
   ctx.fill();
-  ctx.shadowBlur = 0;
   // 剑脊寒芒
   ctx.strokeStyle = P.edge;
   ctx.lineWidth = 1.5;
@@ -82,9 +79,12 @@ export function drawFormationArray(ctx, a) {
   ctx.beginPath();
   ctx.ellipse(0, 0, R * 1.1, R * 1.1 * squash, 0, 0, TAU);
   ctx.fill();
-  // 外/中/内三圈阵环
-  ctx.shadowColor = "#ff6a9a";
-  ctx.shadowBlur = 14;
+  // 外/中/内三圈阵环：用双层描边代替 shadowBlur，避免高刷新率电脑上发卡
+  ctx.strokeStyle = "rgba(255,120,190,.16)";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R, R * squash, 0, 0, TAU);
+  ctx.stroke();
   ctx.strokeStyle = "rgba(255,150,210,.85)";
   ctx.lineWidth = 2.6;
   ctx.beginPath();
@@ -101,18 +101,18 @@ export function drawFormationArray(ctx, a) {
   // 阵图辐条
   ctx.strokeStyle = "rgba(255,170,220,.35)";
   ctx.lineWidth = 1;
-  for (let i = 0; i < 8; i++) {
-    const ang = spin * 0.6 + (i / 8) * TAU;
+  for (let i = 0; i < 6; i++) {
+    const ang = spin * 0.6 + (i / 6) * TAU;
     ctx.beginPath();
     ctx.moveTo(Math.cos(ang) * R * 0.4, Math.sin(ang) * R * 0.4 * squash);
     ctx.lineTo(Math.cos(ang) * R, Math.sin(ang) * R * squash);
     ctx.stroke();
   }
   // 旋转符文刻度
-  for (let i = 0; i < 20; i++) {
-    const ang = spin + (i / 20) * TAU;
-    ctx.strokeStyle = i % 2 ? "rgba(255,210,240,.8)" : "rgba(200,140,255,.7)";
-    ctx.lineWidth = i % 2 ? 2 : 1.2;
+  ctx.strokeStyle = "rgba(255,210,240,.8)";
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 14; i++) {
+    const ang = spin + (i / 14) * TAU;
     ctx.beginPath();
     ctx.moveTo(Math.cos(ang) * R * 0.88, Math.sin(ang) * R * 0.88 * squash);
     ctx.lineTo(Math.cos(ang) * R * 1.02, Math.sin(ang) * R * 1.02 * squash);
@@ -120,13 +120,13 @@ export function drawFormationArray(ctx, a) {
   }
   // 内圈符文缓慢反向转动，强化阵图旋转感
   ctx.fillStyle = "rgba(255,190,235,.55)";
-  for (let i = 0; i < 12; i++) {
-    const ang = -a.t * 0.2 + (i / 12) * TAU;
-    ctx.save();
-    ctx.translate(Math.cos(ang) * R * 0.56, Math.sin(ang) * R * 0.56 * squash);
-    ctx.rotate(ang);
-    ctx.fillRect(-2, -2, 4, 4);
-    ctx.restore();
+  for (let i = 0; i < 8; i++) {
+    const ang = -a.t * 0.2 + (i / 8) * TAU;
+    ctx.fillRect(
+      Math.cos(ang) * R * 0.56 - 2,
+      Math.sin(ang) * R * 0.56 * squash - 2,
+      4, 4,
+    );
   }
   // 三重涟漪：由阵心向外扩散
   for (let i = 0; i < 3; i++) {
@@ -143,9 +143,8 @@ export function drawFormationArray(ctx, a) {
   // 阵环上跳跃的细小雷霆
   ctx.strokeStyle = "rgba(255,225,250,.9)";
   ctx.lineWidth = 1.1;
-  ctx.shadowBlur = 8;
-  for (let i = 0; i < 7; i++) {
-    const ang = spin * 1.6 + i * 0.9;
+  for (let i = 0; i < 4; i++) {
+    const ang = spin * 1.6 + i * 1.4;
     let px = Math.cos(ang) * R * 0.92;
     let py = Math.sin(ang) * R * 0.92 * squash;
     ctx.beginPath();
@@ -164,12 +163,11 @@ export function drawFormationArray(ctx, a) {
 export function drawSwordAura(ctx, s) {
   if (s.stuck) return;
   const len = s.big ? 70 : 34;
-  const n = s.big ? 5 : 3;
+  const n = s.big ? 3 : 2;
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.globalCompositeOperation = "lighter";
-  ctx.shadowColor = "#ff8ab8";
-  ctx.shadowBlur = 10;
+  // 不使用 shadowBlur：多把剑同时下落时开销过高
   for (let i = 0; i < n; i++) {
     const ang = rand(0, TAU);
     let px = Math.cos(ang) * rand(6, 20);
@@ -476,7 +474,7 @@ export function mountCultivation(StoneWars) {
       const arrayY = Math.max(62, groundAt(cx) - 250);
       this.formationArrays.push({
         x: cx, y: arrayY, R,
-        t: 0, life: 3.3, seed: rand(0, 10),
+        t: 0, life: 2.6, seed: rand(0, 10),
       });
       // 主巨剑：剑尖先从阵面探出，再加速直插地面
       this.swordFormation.push({
@@ -618,10 +616,6 @@ export function mountCultivation(StoneWars) {
         else if (s.delay > 0) alpha = 0;
         else if (s.emergeT > 0) alpha = clamp(0.15 + (1 - s.emergeT / (s.emergeMax || 1)) * 0.85, 0, 1);
         ctx.globalAlpha = alpha;
-        if (s.big) {
-          ctx.shadowColor = "#ff6a9a";
-          ctx.shadowBlur = 26;
-        }
         // 剑尖朝下
         ctx.rotate(Math.PI / 2);
         drawSwordShape(ctx, s.scale, SWORD_VIOLET);

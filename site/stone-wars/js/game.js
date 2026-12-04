@@ -901,6 +901,7 @@ if (u) u.jump(this._moveDir());
     } else {
       shots = [{ a: angle, mul: 1 }];
     }
+    const shotStart = this.projectiles.length;
     for (const s of shots) {
       const p = new Projectile(
         this, id,
@@ -912,20 +913,21 @@ if (u) u.jump(this._moveDir());
       p.owner = u;
       this.projectiles.push(p);
     }
-    // 降龙十八掌：先在掌心蓄力 0.72 秒，再让金龙从手掌飞出
-    if (id === "dragonpalm" && shots.length === 1) {
-      const p = this.projectiles[this.projectiles.length - 1];
-      if (p) {
+    // 降龙十八掌：先在掌心蓄力 0.72 秒，再让金龙从手掌飞出（疯狂模式双发同样蓄力）
+    if (id === "dragonpalm") {
+      for (let i = shotStart; i < this.projectiles.length; i++) {
+        const p = this.projectiles[i];
+        const a = Math.atan2(p.vy, p.vx);
         p.chargeT = 0.72;
         p.chargeMax = 0.72;
         p.chargeHost = u;
-        p.chargeAngle = angle;
-        p.x = u.x + Math.cos(angle) * 30;
-        p.y = u.y - 44 + Math.sin(angle) * 30;
-        u.castT = 0.72;
-        u.castMax = 0.72;
-        this.shake = Math.max(this.shake, 2);
+        p.chargeAngle = a;
+        p.x = u.x + Math.cos(a) * 30;
+        p.y = u.y - 44 + Math.sin(a) * 30;
       }
+      u.castT = 0.72;
+      u.castMax = 0.72;
+      this.shake = Math.max(this.shake, 2);
     }
     u.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.aim.angle = angle;
