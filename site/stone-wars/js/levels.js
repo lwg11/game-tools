@@ -212,8 +212,8 @@ export const WEAPONS = {
   },
   dragonpalm: {
     id: "dragonpalm", name: "降龙十八掌", short: "龙", era: "cultivation", kind: "dragon",
-    desc: "掌力化龙，金龙蜿蜒游动冲撞，命中后剧烈爆炸；用一次后冷却 1 回合",
-    color: "#ff8a5a", speed: 920, gravity: 620, damage: 70, blast: 115,
+    desc: "掌力蓄元气化龙，金龙蜿蜒游动冲撞，命中后剧烈爆炸；用一次后冷却 1 回合",
+    color: "#ff8a5a", speed: 920, gravity: 620, damage: 110, blast: 140,
     cooldown: 2.8, turnCooldown: 1, icon: "dragonpalm", realm: "金丹",
   },
   // 元婴期：神识强大

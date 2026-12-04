@@ -56,6 +56,128 @@ export function drawSwordShape(ctx, scale = 1, pal = null) {
   ctx.fill();
 }
 
+/**
+ * 绘制诛仙阵上空法阵：透视椭圆阵环 + 旋转符文 + 三重涟漪 + 环形细小雷霆。
+ * a = { x, y, R, t, life, seed }，单机与联机共用。
+ */
+export function drawFormationArray(ctx, a) {
+  const life = a.life || 2.7;
+  const k = clamp(a.t / life, 0, 1);
+  // 出现时快速淡入，消散前淡出
+  const alpha = Math.min(1, k / 0.1) * Math.min(1, (1 - k) / 0.2);
+  if (alpha <= 0) return;
+  const R = a.R || 100;
+  const squash = 0.34;
+  const spin = a.t * 0.55 + (a.seed || 0);
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = alpha;
+  // 阵图整体光晕
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.1);
+  halo.addColorStop(0, "rgba(255,150,210,.18)");
+  halo.addColorStop(0.7, "rgba(200,90,230,.12)");
+  halo.addColorStop(1, "rgba(160,60,220,0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R * 1.1, R * 1.1 * squash, 0, 0, TAU);
+  ctx.fill();
+  // 外/中/内三圈阵环
+  ctx.shadowColor = "#ff6a9a";
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = "rgba(255,150,210,.85)";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R, R * squash, 0, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(216,150,255,.6)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R * 0.72, R * 0.72 * squash, 0, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R * 0.4, R * 0.4 * squash, 0, 0, TAU);
+  ctx.stroke();
+  // 阵图辐条
+  ctx.strokeStyle = "rgba(255,170,220,.35)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 8; i++) {
+    const ang = spin * 0.6 + (i / 8) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(ang) * R * 0.4, Math.sin(ang) * R * 0.4 * squash);
+    ctx.lineTo(Math.cos(ang) * R, Math.sin(ang) * R * squash);
+    ctx.stroke();
+  }
+  // 旋转符文刻度
+  for (let i = 0; i < 20; i++) {
+    const ang = spin + (i / 20) * TAU;
+    ctx.strokeStyle = i % 2 ? "rgba(255,210,240,.8)" : "rgba(200,140,255,.7)";
+    ctx.lineWidth = i % 2 ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(ang) * R * 0.88, Math.sin(ang) * R * 0.88 * squash);
+    ctx.lineTo(Math.cos(ang) * R * 1.02, Math.sin(ang) * R * 1.02 * squash);
+    ctx.stroke();
+  }
+  // 三重涟漪：由阵心向外扩散
+  for (let i = 0; i < 3; i++) {
+    const phase = (a.t * 0.75 + i / 3) % 1;
+    const rr = R * (0.25 + phase * 0.95);
+    ctx.globalAlpha = alpha * (1 - phase) * 0.55;
+    ctx.strokeStyle = "rgba(255,170,220,1)";
+    ctx.lineWidth = 2 - phase * 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rr, rr * squash, 0, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = alpha;
+  // 阵环上跳跃的细小雷霆
+  ctx.strokeStyle = "rgba(255,225,250,.9)";
+  ctx.lineWidth = 1.1;
+  ctx.shadowBlur = 8;
+  for (let i = 0; i < 7; i++) {
+    const ang = spin * 1.6 + i * 0.9;
+    let px = Math.cos(ang) * R * 0.92;
+    let py = Math.sin(ang) * R * 0.92 * squash;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let j = 0; j < 3; j++) {
+      px += rand(-9, 9);
+      py += rand(-5, 5) - 3;
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 绘制下落飞剑周围的细小雷霆与剑气（世界坐标，插地后不再绘制） */
+export function drawSwordAura(ctx, s) {
+  if (s.stuck) return;
+  const len = s.big ? 70 : 34;
+  const n = s.big ? 5 : 3;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.shadowColor = "#ff8ab8";
+  ctx.shadowBlur = 10;
+  for (let i = 0; i < n; i++) {
+    const ang = rand(0, TAU);
+    let px = Math.cos(ang) * rand(6, 20);
+    let py = rand(-len * 0.7, len * 0.7);
+    ctx.strokeStyle = i % 2 ? "rgba(255,180,220,.8)" : "rgba(216,160,255,.65)";
+    ctx.lineWidth = i % 2 ? 1.3 : 0.9;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let j = 0; j < 3; j++) {
+      px += rand(-7, 7);
+      py += rand(4, 12);
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function mountCultivation(StoneWars) {
   Object.assign(StoneWars.prototype, {
     /**
@@ -340,33 +462,51 @@ export function mountCultivation(StoneWars) {
       const cx = clamp(x, 40, W - 40);
       const groundAt = (px) => this.terrain.surfaceBelow(px, 0) ?? (H - 60);
       const hitSet = new Set();
-      // 主巨剑：自苍穹最高处直插而下，穿透一切建筑直到地面
+      // 攻击区域上空先展开一圈阵图，剑从阵中落下
+      const arrayY = Math.max(62, groundAt(cx) - 250);
+      this.formationArrays.push({
+        x: cx, y: arrayY, R,
+        t: 0, life: 2.7, seed: rand(0, 10),
+      });
+      // 主巨剑：从剑阵中心直插而下，穿透一切建筑直到地面
       this.swordFormation.push({
         big: true, scale: 4.2,
-        tx: cx, x: cx, y: -220,
+        tx: cx, x: cx, y: arrayY - 8,
         vy: 2100, team, damage, blast,
         gy: groundAt(cx), stuck: false, stuckT: 0,
         fade: 1.8, hitSet, trail: [],
+        delay: 0.5, spawned: false,
       });
-      // 环绕小剑
+      // 环绕小剑：略晚于巨剑，从阵图边缘落下
       const count = 8;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TAU;
         const tx = clamp(cx + Math.cos(a) * R * rand(0.5, 1), 24, W - 24);
         this.swordFormation.push({
           big: false, scale: rand(1.15, 1.55),
-          tx, x: tx, y: -140 - rand(0, 160),
+          tx, x: tx, y: arrayY + rand(-10, 18),
           vy: rand(1500, 1900), team, damage, blast,
           gy: groundAt(tx), stuck: false, stuckT: 0,
           fade: rand(0.9, 1.3), hitSet, trail: [],
+          delay: 0.62 + i * 0.035, spawned: false,
         });
       }
+      this.rings.push({ x: cx, y: arrayY, r: 6, max: R * 1.15, t: 0, life: 0.5, color: "rgba(255,150,210,.7)" });
+      this.spawnParticles(cx, arrayY, 22, "#ff8ab8", "spark");
       this.shake = Math.max(this.shake, 8);
       this.sfx.shoot("formation");
     },
 
     /** 更新诛仙剑阵：巨剑穿建筑插地，小剑停在建筑表面，落地后慢慢消散 */
     _updateSwordFormation(dt) {
+      // 上空阵图独立计时，先于剑展开，最后消散
+      if (this.formationArrays) {
+        for (let i = this.formationArrays.length - 1; i >= 0; i--) {
+          const a = this.formationArrays[i];
+          a.t += dt;
+          if (a.t > a.life) this.formationArrays.splice(i, 1);
+        }
+      }
       if (!this.swordFormation.length) return;
       for (let i = this.swordFormation.length - 1; i >= 0; i--) {
         const s = this.swordFormation[i];
@@ -374,6 +514,17 @@ export function mountCultivation(StoneWars) {
           s.stuckT += dt;
           if (s.stuckT > s.fade) this.swordFormation.splice(i, 1);
           continue;
+        }
+        // 阵图展开完成前，剑悬在阵中等待落下
+        if (s.delay > 0) {
+          s.delay -= dt;
+          continue;
+        }
+        if (!s.spawned) {
+          // 剑离阵的瞬间：阵中爆发一圈涟漪与粒子
+          s.spawned = true;
+          this.rings.push({ x: s.x, y: s.y, r: 3, max: s.big ? 46 : 22, t: 0, life: 0.22, color: "rgba(255,150,210,.6)" });
+          this.spawnParticles(s.x, s.y, s.big ? 16 : 6, "#ff8ab8", "spark");
         }
         s.y += s.vy * dt;
         s.trail.push({ x: s.x, y: s.y });
@@ -426,10 +577,15 @@ export function mountCultivation(StoneWars) {
       }
     },
 
-    /** 绘制诛仙剑阵：巨剑大且亮、小剑环绕，插地后淡出消散 */
+    /** 绘制诛仙剑阵：先画上空阵图，再画剑与剑气，插地后淡出消散 */
     _drawSwordFormation(ctx) {
+      if (this.formationArrays) {
+        for (const a of this.formationArrays) drawFormationArray(ctx, a);
+      }
       if (!this.swordFormation.length) return;
       for (const s of this.swordFormation) {
+        // 下落中的剑周围缠绕细小雷霆/剑气
+        if (!s.stuck) drawSwordAura(ctx, s);
         ctx.save();
         ctx.translate(s.x, s.y);
         let alpha = 1;
@@ -441,7 +597,7 @@ export function mountCultivation(StoneWars) {
         }
         // 剑尖朝下
         ctx.rotate(Math.PI / 2);
-        this._drawSwordShape(ctx, s.scale, SWORD_VIOLET);
+        drawSwordShape(ctx, s.scale, SWORD_VIOLET);
         ctx.restore();
         if (!s.stuck && s.trail.length > 1) {
           ctx.save();

@@ -62,8 +62,9 @@ class StoneWars {
     this.swordRain = [];
     // 天雷灭世：天降雷霆列表
     this.skyBolts = [];
-    // 诛仙阵：苍穹降下的剑列表
+    // 诛仙阵：苍穹降下的剑列表与上空阵图
     this.swordFormation = [];
+    this.formationArrays = [];
     // 补天术：时空锚点（下一次敌方攻击后回溯）
     this.mendRewind = null;
     // 跳跃缓冲计时（修复移动键与跳跃键偶现不同步导致斜跳失效）
@@ -563,6 +564,7 @@ if (u) u.jump(this._moveDir());
     this.swordRain = [];
     this.skyBolts = [];
     this.swordFormation = [];
+    this.formationArrays = [];
     this.mendRewind = null;
     this.jumpBufferT = 0;
     this.screenFlash = 0;
@@ -921,6 +923,21 @@ if (u) u.jump(this._moveDir());
       p.blastMul = crazy ? 1.4 : 1;
       p.owner = u;
       this.projectiles.push(p);
+    }
+    // 降龙十八掌：先在掌心蓄力 0.72 秒，再让金龙从手掌飞出
+    if (id === "dragonpalm" && shots.length === 1) {
+      const p = this.projectiles[this.projectiles.length - 1];
+      if (p) {
+        p.chargeT = 0.72;
+        p.chargeMax = 0.72;
+        p.chargeHost = u;
+        p.chargeAngle = angle;
+        p.x = u.x + Math.cos(angle) * 30;
+        p.y = u.y - 44 + Math.sin(angle) * 30;
+        u.castT = 0.72;
+        u.castMax = 0.72;
+        this.shake = Math.max(this.shake, 2);
+      }
     }
     u.facing = Math.cos(angle) >= 0 ? 1 : -1;
     this.aim.angle = angle;
@@ -2275,7 +2292,8 @@ if (u) u.jump(this._moveDir());
     return !this.projectiles.length
       && !this.swordRain.length
       && !this.skyBolts.length
-      && !this.swordFormation.length;
+      && !this.swordFormation.length
+      && !this.formationArrays.length;
   }
 
   /** 推进结算缓冲；返回 true 表示本帧后续逻辑可以跳过 */

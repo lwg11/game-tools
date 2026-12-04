@@ -318,6 +318,10 @@ export class BattleCore {
         dead: false,
         damageMul: shot.mul,
         blastMul: 1,
+        // 降龙十八掌：先在掌心蓄力 0.72 秒，再让金龙从手掌飞出
+        chargeT: kind === "dragon" ? 0.72 : 0,
+        chargeMax: kind === "dragon" ? 0.72 : 0,
+        chargeAngle: shot.angle,
       });
     }
     if (this.mode === "turn") {
@@ -571,6 +575,25 @@ export class BattleCore {
   _updateProjectiles(dt) {
     for (const p of this.projectiles) {
       if (p.dead) continue;
+      // 降龙十八掌蓄力：停留在持掌者手心吸收元气，蓄满后才真正飞出
+      if (p.chargeT > 0) {
+        p.chargeT -= dt;
+        const host = p.owner;
+        if (host) {
+          p.x = host.x + Math.cos(p.chargeAngle) * 30;
+          p.y = host.y - 44 + Math.sin(p.chargeAngle) * 30;
+        }
+        if (p.chargeT <= 0) {
+          p.chargeT = 0;
+          p.age = 0;
+          p.trail.length = 0;
+          this.effects.push({
+            type: "dragoncharge", team: p.team,
+            x: round1(p.x), y: round1(p.y),
+          });
+        }
+        continue;
+      }
       p.age += dt;
       if (p.kind === "boomerang") {
         this._updateBoomerang(p, dt);
@@ -1744,6 +1767,8 @@ export class BattleCore {
         x: round1(p.x), y: round1(p.y), vx: Math.round(p.vx), vy: Math.round(p.vy),
         age: round2(p.age), fuse: p.fuse === null ? null : round2(p.fuse),
         ox: round1(p.ox), oy: round1(p.oy),
+        o: p.owner ? p.owner.i : -1,
+        chargeT: round2(p.chargeT || 0),
       })),
       result: this.result,
     };

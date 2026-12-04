@@ -317,7 +317,21 @@ const SMOKE_TASKS = [
     url: "../site/stone-wars/js/game.js",
     entry: "stoneWars",
     methods: ["startLevel", "_render", "_update", "firePlayer", "explode", "finish"],
-    drive(g) { g.startLevel(1); flushFrames(90); },
+    drive(g) {
+      g.startLevel(1);
+      flushFrames(90);
+      // 修仙技能特效冒烟：降龙蓄力、诛仙阵图、天雷渲染路径均不应抛错
+      g.phase = "aim";
+      g.turnTeam = 0;
+      g.selectedWeapon = "dragonpalm";
+      g.weaponIds = ["dragonpalm"];
+      g.ammo = { dragonpalm: 9 };
+      g.firePlayer(-0.6, 0.7);
+      flushFrames(10);
+      g.spawnSwordFormation(420, 520, 1, 90, 120);
+      g.spawnSkyLightning(520, 520, 0, 100, 160, 4);
+      flushFrames(180);
+    },
   },
   {
     name: "pvz",

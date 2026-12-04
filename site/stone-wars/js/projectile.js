@@ -25,6 +25,11 @@ export class Projectile {
     this.smokeT = 0;
     this.spawnDelay = 0;   // 延迟出场（天降陨石等）
     this.shard = false;    // 碎裂产生的子投射物，不再触发本体特效
+    // 降龙十八掌：出手前在掌心蓄力，吸附周围元气
+    this.chargeT = 0;
+    this.chargeMax = 0;
+    this.chargeHost = null;
+    this.chargeAngle = 0;
     this.durianBounced = false;
     this.fuse = this.kind === "grenade" || this.kind === "skybolt" || this.kind === "zhuxian" || this.type === "cluster"
       ? this.weapon.fuse
@@ -50,6 +55,31 @@ export class Projectile {
 
   update(dt) {
     if (this.dead) return;
+    // 降龙十八掌蓄力：停留在掌心吸收元气，蓄满后才真正飞出
+    if (this.chargeT > 0) {
+      this.chargeT -= dt;
+      this.age += dt;
+      const host = this.chargeHost;
+      if (host) {
+        const a = this.chargeAngle;
+        this.x = host.x + Math.cos(a) * 30;
+        this.y = host.y - 44 + Math.sin(a) * 30;
+      }
+      if (this.chargeT <= 0) {
+        this.chargeT = 0;
+        this.age = 0;
+        // 保留当前位置作为龙尾起点，避免龙身绘制时轨迹为空
+        this.trail.length = 0;
+        this.trail.push({ x: this.x, y: this.y });
+        const g = this.game;
+        g.rings.push({ x: this.x, y: this.y, r: 8, max: 70, t: 0, life: 0.35, color: "rgba(255,225,150,.8)" });
+        g.spawnParticles(this.x, this.y, 18, "#ffd25e", "spark");
+        g.spawnParticles(this.x, this.y, 8, "#8affc0", "fire");
+        g.shake = Math.max(g.shake, 4);
+        if (g.sfx) g.sfx.shoot("dragonpalm");
+      }
+      return;
+    }
     if (this.spawnDelay > 0) {
       this.spawnDelay -= dt;
       return;
@@ -577,8 +607,66 @@ export class Projectile {
     }
   }
 
+  /** 降龙十八掌蓄力：掌心光球 + 四周元气汇聚 + 龙形气旋 */
+  _drawDragonCharge(ctx) {
+    const k = clamp(1 - this.chargeT / (this.chargeMax || 1), 0, 1);
+    const t = this.age;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.globalCompositeOperation = "lighter";
+    // 掌心核心光球
+    const R = 7 + k * 16;
+    const core = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 2.2);
+    core.addColorStop(0, "rgba(255,250,220,.95)");
+    core.addColorStop(0.35, `rgba(255,200,90,${0.55 + k * 0.25})`);
+    core.addColorStop(1, "rgba(255,120,40,0)");
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 2.2, 0, TAU);
+    ctx.fill();
+    // 从四周汇聚的元气光点
+    const orbs = 16;
+    for (let i = 0; i < orbs; i++) {
+      const a = (i / orbs) * TAU + t * (1.8 + (i % 3) * 0.35);
+      const dist = 18 + (1 - k) * (68 + (i % 5) * 12);
+      const ox = Math.cos(a) * dist;
+      const oy = Math.sin(a) * dist * 0.72;
+      const size = 1.4 + (1 - k) * 2.2 + (i % 2) * 0.6;
+      ctx.fillStyle = i % 3 === 0 ? "rgba(150,255,190,.85)" : "rgba(255,215,120,.9)";
+      ctx.beginPath();
+      ctx.arc(ox, oy, size, 0, TAU);
+      ctx.fill();
+      // 拖尾指向掌心
+      ctx.strokeStyle = i % 3 === 0 ? "rgba(120,255,180,.28)" : "rgba(255,200,100,.3)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(ox * 0.72, oy * 0.72);
+      ctx.stroke();
+    }
+    // 盘旋的金色龙气
+    ctx.strokeStyle = `rgba(255,210,110,${0.35 + k * 0.4})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i <= 30; i++) {
+      const p = i / 30;
+      const a = p * TAU * 1.6 + t * 6;
+      const rr = 10 + k * 14 + Math.sin(p * Math.PI) * 6;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr * 0.62;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   draw(ctx) {
     if (this.dead) return;
+    if (this.chargeT > 0) {
+      this._drawDragonCharge(ctx);
+      return;
+    }
     const type = this.type;
     const w = this.weapon;
     // 拖尾
@@ -1311,7 +1399,7 @@ export class Projectile {
       ctx.fill();
       // 龙身：从尾到头逐段加粗，金色渐变 + 红色背鳍
       ctx.lineCap = "round";
-      for (let i = n - 1; i >= 1; i--) {
+      for (let i = pos.length - 1; i >= 1; i--) {
         const a = pos[i];
         const b = pos[i - 1];
         ctx.strokeStyle = `rgba(255,${150 + Math.floor((1 - a.k) * 70)},${70 + Math.floor((1 - a.k) * 40)},${0.3 + (1 - a.k) * 0.45})`;

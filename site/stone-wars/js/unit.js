@@ -35,6 +35,8 @@ export class Unit {
     this.regenRate = 0;    // 回血速率
     this.markT = 0;        // 信号弹标记剩余时间
     this.markMul = 2;      // 标记期间受到的伤害倍率
+    this.castT = 0;        // 施法蓄力剩余时间（降龙十八掌等）
+    this.castMax = 0;
     this.flyT = 0;         // 飞行剩余时间（修仙模式）
     this.hoverH = 0;       // 悬浮高度（修仙模式）
     this.prevHp = hp;      // 上一回合血量（补天术用）
@@ -75,6 +77,7 @@ export class Unit {
     }
     if (this.stunT > 0) this.stunT -= dt;
     if (this.markT > 0) this.markT = Math.max(0, this.markT - dt);
+    if (this.castT > 0) this.castT = Math.max(0, this.castT - dt);
     if (this.poisonT > 0) {
       this.poisonT -= dt;
       this.poisonTick = (this.poisonTick || 0) - dt;
@@ -395,6 +398,11 @@ export class Unit {
     } else if (active) {
       armAngle = -0.4;
     }
+    // 施法蓄力：手掌前伸并微微抬起，蓄力结束后恢复正常
+    if (this.castT > 0) {
+      const k = 1 - this.castT / (this.castMax || 1);
+      armAngle = face === 1 ? -0.18 - k * 0.22 : Math.PI + 0.18 + k * 0.22;
+    }
     const sx = 3;
     const sy = -35;
     const hx = sx + Math.cos(armAngle) * 24;
@@ -404,6 +412,28 @@ export class Unit {
     ctx.beginPath();
     ctx.arc(hx, hy, 4, 0, TAU);
     ctx.fill();
+
+    // 蓄力时掌心汇聚元气：光球随蓄力进度增大
+    if (this.castT > 0) {
+      const k = 1 - this.castT / (this.castMax || 1);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const pr = 10 + k * 16;
+      const pg = ctx.createRadialGradient(hx, hy, 0, hx, hy, pr);
+      pg.addColorStop(0, "rgba(255,250,220,.9)");
+      pg.addColorStop(0.45, "rgba(255,200,100,.4)");
+      pg.addColorStop(1, "rgba(255,120,40,0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(hx, hy, pr, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,225,150,${0.45 + Math.sin(t * 22) * 0.25})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5 + k * 9, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 武器
     let weaponType = "club";

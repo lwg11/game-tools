@@ -14,7 +14,7 @@ import { weaponIcon } from "../icons.js";
 import { PVP_SPAWNS, PVP_UNIT_HP, pvpWeaponPool } from "../core/pvp-config.js";
 import { teleportLanding } from "../common.js";
 import { drawHeldWeapon } from "../weapon-art.js";
-import { SWORD_VIOLET, drawSwordShape } from "../cultivation.js";
+import { SWORD_VIOLET, drawSwordShape, drawFormationArray, drawSwordAura } from "../cultivation.js";
 import { toast } from "../../../assets/js/ui.js";
 
 const W = WORLD.w;
@@ -57,6 +57,7 @@ export class PvpBattleView {
     this.swordRain = [];
     this.skyBolts = [];
     this.swordFormation = [];
+    this.formationArrays = [];
     this.fires = [];
     this.particles = [];
     this.rings = [];
@@ -120,6 +121,7 @@ export class PvpBattleView {
     this.swordRain = [];
     this.skyBolts = [];
     this.swordFormation = [];
+    this.formationArrays = [];
     this.fires = [];
     this.particles = [];
     this.rings = [];
@@ -349,6 +351,12 @@ export class PvpBattleView {
       cur.snapX = p.x;
       cur.snapY = p.y;
       cur.snapT = performance.now();
+      // 降龙十八掌蓄力状态：锁定在施法者手心
+      if (typeof p.o === "number" && p.o >= 0) cur.chargeHost = this.units.get(p.o) || null;
+      if (typeof p.chargeT === "number") {
+        cur.chargeT = p.chargeT;
+        cur.chargeMax = 0.72;
+      }
     }
     this.projectiles = this.projectiles.filter((p) => seen.has(p.i));
   }
@@ -369,6 +377,17 @@ export class PvpBattleView {
         this._spawnHit(ev.x, ev.y);
       } else if (ev.type === "shot") {
         this._spawnHit(ev.x, ev.y);
+        // 降龙十八掌：施法者手掌做蓄力动作
+        if (ev.weapon === "dragonpalm") {
+          const unit = this.units.get(ev.team * this.unitCount + ev.index);
+          if (unit) { unit.castT = 0.72; unit.castMax = 0.72; }
+        }
+      } else if (ev.type === "dragoncharge") {
+        // 蓄力完成：掌心元气爆发一圈
+        this.rings.push({ x: ev.x, y: ev.y, r: 70, life: 0.35, max: 0.35, color: "rgba(255,225,150,.8)" });
+        this._spawnFormationSparks(ev.x, ev.y, 18, "#ffd25e");
+        this._spawnFormationSparks(ev.x, ev.y, 8, "#8affc0");
+        this.shake = Math.max(this.shake, 4);
       } else if (ev.type === "damage") {
         this._pushText(ev.x, ev.y, `-${ev.amount}`, ev.team === this.you ? "#ff9f93" : "#ffe08a");
       } else if (ev.type === "block") {
@@ -832,12 +851,22 @@ export class PvpBattleView {
       unit.x += (unit.tx - unit.x) * Math.min(1, dt * 16);
       unit.y += (unit.ty - unit.y) * Math.min(1, dt * 16);
       unit.flash = Math.max(0, (unit.flash || 0) - dt);
+      if (unit.castT > 0) unit.castT = Math.max(0, unit.castT - dt);
       unit.walkPhase += Math.abs(unit.x - unit.tx) > 2 ? dt * 8 : 0;
       unit.hoverH = this.eraId === "cultivation"
         ? 8 + Math.sin(this.time * 2 + unit.index) * 3
         : 0;
     }
     for (const p of this.projectiles) {
+      // 蓄力中：不做快照外推，锁定在施法者手心
+      if (p.chargeT > 0) {
+        p.age += dt;
+        if (p.chargeHost) {
+          p.x += (p.snapX - p.x) * Math.min(1, dt * 20);
+          p.y += (p.snapY - p.y) * Math.min(1, dt * 20);
+        }
+        continue;
+      }
       // 以最近快照为锚点做短时外推，避免 20Hz 状态包造成弹道跳动
       const age = Math.min(0.12, (performance.now() - (p.snapT || performance.now())) / 1000);
       const ex = (p.snapX ?? p.x) + (p.vx || 0) * age;
@@ -1508,30 +1537,54 @@ export class PvpBattleView {
     const R = Math.max(90, (ev.radius || 80) * 0.9);
     const blast = ev.blast || ev.radius || 80;
     const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
+    // 攻击区域上空先展开一圈阵图，剑从阵中落下（与单机一致）
+    const arrayY = Math.max(62, groundAt(ev.x) - 250);
+    this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 2.7, seed: Math.random() * 10 });
     this.swordFormation.push({
-      tx: ev.x, x: ev.x, y: -220, vy: 2100, big: true, scale: 4.2, blast,
+      tx: ev.x, x: ev.x, y: arrayY - 8, vy: 2100, big: true, scale: 4.2, blast,
       gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
+      delay: 0.5, spawned: false,
     });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const tx = clamp(ev.x + Math.cos(a) * R * (0.5 + Math.random() * 0.5), 24, W - 24);
       this.swordFormation.push({
-        tx, x: tx, y: -140 - Math.random() * 160, vy: 1500 + Math.random() * 400,
+        tx, x: tx, y: arrayY + (Math.random() * 28 - 10), vy: 1500 + Math.random() * 400,
         big: false, scale: 1.15 + Math.random() * 0.4, blast,
         gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
+        delay: 0.62 + i * 0.035, spawned: false,
       });
     }
+    this.rings.push({ x: ev.x, y: arrayY, r: R * 1.15, life: 0.5, max: 0.5, color: "rgba(255,150,210,.7)" });
+    this._spawnFormationSparks(ev.x, arrayY, 22, "#ff8ab8");
     this.shake = Math.max(this.shake, 8);
   }
 
   /** 剑阵下落：巨剑穿透建筑，小剑撞停在建筑/平台表面（与单机 _updateSwordFormation 一致） */
   _updateFormationFx(dt) {
+    // 上空阵图独立计时，先于剑展开，最后消散
+    for (let i = this.formationArrays.length - 1; i >= 0; i--) {
+      const a = this.formationArrays[i];
+      a.t += dt;
+      if (a.t > a.life) this.formationArrays.splice(i, 1);
+    }
     for (let i = this.swordFormation.length - 1; i >= 0; i--) {
       const s = this.swordFormation[i];
       if (s.stuck) {
         s.stuckT += dt;
         if (s.stuckT > s.fade) this.swordFormation.splice(i, 1);
         continue;
+      }
+      // 阵图展开完成前，剑悬在阵中等待落下
+      if (s.delay > 0) {
+        s.delay -= dt;
+        continue;
+      }
+      if (!s.spawned) {
+        // 剑离阵的瞬间：阵中爆发一圈涟漪与粒子
+        s.spawned = true;
+        this.rings.push({ x: s.x, y: s.y, r: (s.big ? 46 : 22) * 1.15, life: 0.22, max: 0.22, color: "rgba(255,150,210,.6)" });
+        this._spawnFormationSparks(s.x, s.y, s.big ? 16 : 6, "#ff8ab8");
       }
       s.y += s.vy * dt;
       s.trail.push({ x: s.x, y: s.y });
@@ -1573,8 +1626,11 @@ export class PvpBattleView {
   }
 
   _drawFormationFx(ctx) {
+    // 先画上空阵图，再画剑与缠绕的细小雷霆
+    for (const a of this.formationArrays) drawFormationArray(ctx, a);
     if (!this.swordFormation.length) return;
     for (const s of this.swordFormation) {
+      if (!s.stuck) drawSwordAura(ctx, s);
       ctx.save();
       ctx.translate(s.x, s.y);
       let alpha = 1;
