@@ -302,8 +302,8 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   const big = core.swordFormation.find((s) => s.big);
   check(
     "巨剑先在阵图中等待",
-    !!big && big.delay > 0 && big.y === -180,
-    big ? `${big.y}/${big.delay}` : "missing",
+    !!big && big.delay > 0 && big.vy === 0 && big.emergeT > 0,
+    big ? `${big.y}/${big.delay}/${big.emergeT}` : "missing",
   );
   for (let i = 0; i < 60; i++) core.tick(1 / 30);
   check("诛仙阵落地后清空", core.swordFormation.length === 0, String(core.swordFormation.length));

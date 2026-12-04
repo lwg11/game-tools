@@ -1334,12 +1334,15 @@ export class BattleCore {
       return gy === null ? H - 60 : gy;
     };
     const hitSet = new Set();
-    // 主巨剑：从阵图中心直插而下，穿透一切建筑直到地面
+    // 主巨剑：从阵图中心探出后直插而下，穿透一切建筑直到地面
+    const arrayY = Math.max(62, groundAt(cx) - 250);
     this.swordFormation.push({
-      big: true, scale: 2.8, tx: cx, x: cx, y: -180, vy: 2100,
+      big: true, scale: 2.8, tx: cx, x: cx, y: arrayY - 24,
+      vy: 0, maxVy: 2000, accel: 6400,
+      emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
       damage, blast, team, gy: groundAt(cx), hitSet,
-      // 与客户端表现一致：阵图展开 0.5 秒后剑才落下
-      delay: 0.5,
+      // 与客户端表现一致：阵图展开后剑从阵中缓缓探出再插下
+      delay: 0.4,
     });
     // 环绕小剑
     for (let i = 0; i < 8; i++) {
@@ -1347,9 +1350,11 @@ export class BattleCore {
       const tx = clamp(cx + Math.cos(a) * R * (0.5 + this.rng() * 0.5), 24, W - 24);
       this.swordFormation.push({
         big: false, scale: 0.85 + this.rng() * 0.3,
-        tx, x: tx, y: -140 - this.rng() * 160, vy: 1500 + this.rng() * 400,
+        tx, x: tx, y: arrayY + (this.rng() * 14 - 26),
+        vy: 0, maxVy: 1500 + this.rng() * 300, accel: 5200,
+        emergeT: 0.45, emergeMax: 0.45, emergeSpeed: 48,
         damage, blast, team, gy: groundAt(tx), hitSet,
-        delay: 0.62 + i * 0.035,
+        delay: 0.46 + i * 0.05,
       });
     }
     this.effects.push({
@@ -1362,11 +1367,19 @@ export class BattleCore {
   _updateSwordFormation(dt) {
     for (let i = this.swordFormation.length - 1; i >= 0; i--) {
       const s = this.swordFormation[i];
-      // 阵图展开完成前，剑悬在阵中等待落下
+      // 阵图展开完成前，剑隐藏在阵中
       if (s.delay > 0) {
         s.delay -= dt;
         continue;
       }
+      // 缓缓探出：剑尖从阵面慢慢下探
+      if (s.emergeT > 0) {
+        s.emergeT = Math.max(0, s.emergeT - dt);
+        s.y += (s.emergeSpeed || 50) * dt;
+        continue;
+      }
+      // 探出后加速插下
+      s.vy = Math.min(s.maxVy || 1900, (s.vy || 0) + (s.accel || 5600) * dt);
       // 按 24px 细分下落，避免 30Hz 步长穿过薄平台或漏判沿途单位
       const n = Math.max(1, Math.ceil((s.vy * dt) / 24));
       let landed = false;

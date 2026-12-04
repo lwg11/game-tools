@@ -224,7 +224,6 @@ class StoneWars {
       document.getElementById("endlessResumeScreen").classList.remove("show");
     });
     $("rotateTip").addEventListener("click", () => document.getElementById("rotateTip").classList.add("hide"));
-    $("switchUnit").addEventListener("click", () => { this.sfx.ensure(); this._cyclePlayer(); });
 
     // 武器栏：展开/收起 + 切换武器
     $("weaponToggle").addEventListener("click", (e) => {
@@ -254,7 +253,7 @@ class StoneWars {
       // 选中后自动收起
       this.weaponBarExpanded = false;
       this._refreshWeaponBar();
-      this._refreshFireButton();
+      
       this._updateHUD();
     });
 
@@ -803,17 +802,6 @@ if (u) u.jump(this._moveDir());
     u.facing = Math.cos(this.aim.angle) >= 0 ? 1 : -1;
   }
 
-  /** 刷新换人按钮与其他瞄准 UI */
-  _refreshFireButton() {
-    const sw = document.getElementById("switchUnit");
-    const multi = this.players.filter((p) => p.alive).length > 1;
-    if (sw) {
-      sw.style.display = multi ? "" : "none";
-      // 没有可切换的族人时，整个顶部状态条也隐藏，避免留下空白胶囊
-      if (sw.parentElement) sw.parentElement.style.display = multi ? "" : "none";
-    }
-  }
-
   _cancelAim() {
     this.aim.active = false;
     this.aim.locked = false;
@@ -821,7 +809,7 @@ if (u) u.jump(this._moveDir());
     this.aim.currentWorld = null;
     this.aim.dragLen = 0;
     this.aim.maxDrag = 0;
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -835,7 +823,7 @@ if (u) u.jump(this._moveDir());
     this.aim.currentWorld = null;
     this.aim.dragLen = 0;
     this.addText(u.x, u.y - 92, u.name, "#ffd27c");
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -969,7 +957,7 @@ if (u) u.jump(this._moveDir());
       this.turnTeam = 0;
       this.moveBudget = this.maxMove;
       this._refreshWeaponBar();
-      this._refreshFireButton();
+      
       this._updateHUD();
       this._hideAimHint();
       return true;
@@ -978,7 +966,7 @@ if (u) u.jump(this._moveDir());
     this.phase = "flying";
     this.turnTeam = 0;
     this._refreshWeaponBar();
-    this._refreshFireButton();
+    
     this._updateHUD();
     this._hideAimHint();
     return true;
@@ -1067,7 +1055,7 @@ if (u) u.jump(this._moveDir());
       this._showBanner("补天术 · 时空锚定", "下一次敌方攻击后回溯到本回合的状态与场景", true);
     }
     this._refreshWeaponBar();
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -1216,7 +1204,7 @@ if (u) u.jump(this._moveDir());
     if ((this.ammo[this.selectedWeapon] || 0) <= 0) this.selectedWeapon = this._fallbackWeapon();
     this._updateHUD();
     this._refreshWeaponBar();
-    this._refreshFireButton();
+    
     if (this.turnNo <= 2) this._showAimHint();
     this._showBanner("你的回合", this.level.endless
       ? `第 ${this.turnNo} 回合 · 无回合上限`
@@ -1756,7 +1744,7 @@ if (u) u.jump(this._moveDir());
     if (this.endState && this._updateEndState(dt)) return;
     if ((this.ammo[this.selectedWeapon] || 0) <= 0) this.selectedWeapon = this._fallbackWeapon();
     this._refreshWeaponBar();
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -1833,7 +1821,7 @@ if (u) u.jump(this._moveDir());
       this.wind = this._rollWind();
       this._updateHUD();
       this._refreshWeaponBar();
-      this._refreshFireButton();
+      
       this._hideAimHint();
     }
     this.endlessWaveTimer -= dt;
@@ -2262,7 +2250,7 @@ if (u) u.jump(this._moveDir());
       this._queueEnd(true);
       return;
     }
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -2283,7 +2271,7 @@ if (u) u.jump(this._moveDir());
     this.enemyAim = null;
     this.aiMove = null;
     this.moveBudget = 0;
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -2358,7 +2346,7 @@ if (u) u.jump(this._moveDir());
     }
     this.result = { win, stars, alive, reason, isEndless, resumeWave: isEndless ? Math.max(1, this.endlessWave) : 0 };
     this._showResult(win, stars, alive, reason, newRecord, isEndless);
-    this._refreshFireButton();
+    
     this._updateHUD();
   }
 
@@ -2422,7 +2410,7 @@ if (u) u.jump(this._moveDir());
     this.aim.dragLen = 0;
     this._updateCheatText();
     document.getElementById("cheatScreen").classList.add("show");
-    this._refreshFireButton();
+    
   }
 
   _closeCheat() {
@@ -2546,7 +2534,7 @@ if (u) u.jump(this._moveDir());
     this.aim.dragLen = 0;
     document.getElementById("pauseScreen").classList.add("show");
     this._updateSoundButtons();
-    this._refreshFireButton();
+    
   }
 
   _closePause() {
@@ -2554,7 +2542,7 @@ if (u) u.jump(this._moveDir());
     this.paused = false;
     this.sfx.ensure();
     this.sfx.click();
-    this._refreshFireButton();
+    
   }
 
   _toggleSound() {
@@ -2767,6 +2755,8 @@ document.getElementById("hudLevel").textContent = this.level.endless
     this._drawRings(ctx);
     this._drawMuzzleFlashes(ctx);
     this._drawTexts(ctx);
+    // 诛仙阵阵图置于最上层，盖住单位与粒子特效
+    this._drawFormationArrays(ctx);
     ctx.restore();
     if (this.screenFlash > 0.004) {
       ctx.save();

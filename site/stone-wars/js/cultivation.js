@@ -68,7 +68,7 @@ export function drawFormationArray(ctx, a) {
   if (alpha <= 0) return;
   const R = a.R || 100;
   const squash = 0.34;
-  const spin = a.t * 0.55 + (a.seed || 0);
+  const spin = a.t * 0.32 + (a.seed || 0);
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.globalCompositeOperation = "lighter";
@@ -117,6 +117,16 @@ export function drawFormationArray(ctx, a) {
     ctx.moveTo(Math.cos(ang) * R * 0.88, Math.sin(ang) * R * 0.88 * squash);
     ctx.lineTo(Math.cos(ang) * R * 1.02, Math.sin(ang) * R * 1.02 * squash);
     ctx.stroke();
+  }
+  // 内圈符文缓慢反向转动，强化阵图旋转感
+  ctx.fillStyle = "rgba(255,190,235,.55)";
+  for (let i = 0; i < 12; i++) {
+    const ang = -a.t * 0.2 + (i / 12) * TAU;
+    ctx.save();
+    ctx.translate(Math.cos(ang) * R * 0.56, Math.sin(ang) * R * 0.56 * squash);
+    ctx.rotate(ang);
+    ctx.fillRect(-2, -2, 4, 4);
+    ctx.restore();
   }
   // 三重涟漪：由阵心向外扩散
   for (let i = 0; i < 3; i++) {
@@ -462,33 +472,37 @@ export function mountCultivation(StoneWars) {
       const cx = clamp(x, 40, W - 40);
       const groundAt = (px) => this.terrain.surfaceBelow(px, 0) ?? (H - 60);
       const hitSet = new Set();
-      // 攻击区域上空先展开一圈阵图，剑从阵中落下
+      // 攻击区域上空先展开一圈阵图，剑从阵中缓缓探出
       const arrayY = Math.max(62, groundAt(cx) - 250);
       this.formationArrays.push({
         x: cx, y: arrayY, R,
-        t: 0, life: 2.7, seed: rand(0, 10),
+        t: 0, life: 3.3, seed: rand(0, 10),
       });
-      // 主巨剑：从剑阵中心直插而下，穿透一切建筑直到地面
+      // 主巨剑：剑尖先从阵面探出，再加速直插地面
       this.swordFormation.push({
         big: true, scale: 4.2,
-        tx: cx, x: cx, y: arrayY - 8,
-        vy: 2100, team, damage, blast,
+        tx: cx, x: cx, y: arrayY - 24,
+        vy: 0, maxVy: 2000, accel: 6400,
+        emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
+        team, damage, blast,
         gy: groundAt(cx), stuck: false, stuckT: 0,
         fade: 1.8, hitSet, trail: [],
-        delay: 0.5, spawned: false,
+        delay: 0.4, spawned: false,
       });
-      // 环绕小剑：略晚于巨剑，从阵图边缘落下
+      // 环绕小剑：略晚于巨剑，从阵图边缘探出后依次插下
       const count = 8;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TAU;
         const tx = clamp(cx + Math.cos(a) * R * rand(0.5, 1), 24, W - 24);
         this.swordFormation.push({
           big: false, scale: rand(1.15, 1.55),
-          tx, x: tx, y: arrayY + rand(-10, 18),
-          vy: rand(1500, 1900), team, damage, blast,
+          tx, x: tx, y: arrayY + rand(-26, -12),
+          vy: 0, maxVy: rand(1500, 1800), accel: 5200,
+          emergeT: 0.45, emergeMax: 0.45, emergeSpeed: 48,
+          team, damage, blast,
           gy: groundAt(tx), stuck: false, stuckT: 0,
           fade: rand(0.9, 1.3), hitSet, trail: [],
-          delay: 0.62 + i * 0.035, spawned: false,
+          delay: 0.46 + i * 0.05, spawned: false,
         });
       }
       this.rings.push({ x: cx, y: arrayY, r: 6, max: R * 1.15, t: 0, life: 0.5, color: "rgba(255,150,210,.7)" });
@@ -515,9 +529,15 @@ export function mountCultivation(StoneWars) {
           if (s.stuckT > s.fade) this.swordFormation.splice(i, 1);
           continue;
         }
-        // 阵图展开完成前，剑悬在阵中等待落下
+        // 阵图展开完成前，剑隐藏在阵中
         if (s.delay > 0) {
           s.delay -= dt;
+          continue;
+        }
+        // 缓缓探出：剑尖从阵面慢慢下探，剑身逐渐显现
+        if (s.emergeT > 0) {
+          s.emergeT = Math.max(0, s.emergeT - dt);
+          s.y += (s.emergeSpeed || 50) * dt;
           continue;
         }
         if (!s.spawned) {
@@ -526,6 +546,8 @@ export function mountCultivation(StoneWars) {
           this.rings.push({ x: s.x, y: s.y, r: 3, max: s.big ? 46 : 22, t: 0, life: 0.22, color: "rgba(255,150,210,.6)" });
           this.spawnParticles(s.x, s.y, s.big ? 16 : 6, "#ff8ab8", "spark");
         }
+        // 探出后加速插下，避免突然以最高速出现
+        s.vy = Math.min(s.maxVy || 1900, (s.vy || 0) + (s.accel || 5600) * dt);
         s.y += s.vy * dt;
         s.trail.push({ x: s.x, y: s.y });
         if (s.trail.length > 10) s.trail.shift();
@@ -577,19 +599,24 @@ export function mountCultivation(StoneWars) {
       }
     },
 
-    /** 绘制诛仙剑阵：先画上空阵图，再画剑与剑气，插地后淡出消散 */
+    /** 绘制所有上空阵图（渲染末尾调用，保证阵图位于屏幕顶层） */
+    _drawFormationArrays(ctx) {
+      if (!this.formationArrays) return;
+      for (const a of this.formationArrays) drawFormationArray(ctx, a);
+    },
+
+    /** 绘制诛仙剑阵：巨剑大且亮、小剑环绕，插地后淡出消散 */
     _drawSwordFormation(ctx) {
-      if (this.formationArrays) {
-        for (const a of this.formationArrays) drawFormationArray(ctx, a);
-      }
       if (!this.swordFormation.length) return;
       for (const s of this.swordFormation) {
-        // 下落中的剑周围缠绕细小雷霆/剑气
-        if (!s.stuck) drawSwordAura(ctx, s);
+        // 下落中的剑周围缠绕细小雷霆/剑气（等待与探出阶段不绘制）
+        if (!s.stuck && s.delay <= 0 && s.emergeT <= 0) drawSwordAura(ctx, s);
         ctx.save();
         ctx.translate(s.x, s.y);
         let alpha = 1;
         if (s.stuck) alpha = clamp(1 - s.stuckT / s.fade, 0, 1);
+        else if (s.delay > 0) alpha = 0;
+        else if (s.emergeT > 0) alpha = clamp(0.15 + (1 - s.emergeT / (s.emergeMax || 1)) * 0.85, 0, 1);
         ctx.globalAlpha = alpha;
         if (s.big) {
           ctx.shadowColor = "#ff6a9a";

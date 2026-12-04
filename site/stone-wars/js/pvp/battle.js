@@ -606,9 +606,6 @@ export class PvpBattleView {
       e.preventDefault();
       if (this._canAct()) this.handlers.jump?.();
     });
-    document.getElementById("pvpSwitchBtn").addEventListener("click", () => {
-      this._requestSwitch();
-    });
     document.getElementById("pvpLeaveBtn").addEventListener("click", () => {
       if (window.confirm("确定退出对局？退出会判负。")) this.handlers.leave?.();
     });
@@ -742,20 +739,6 @@ export class PvpBattleView {
     if (windVal) windVal.textContent = Math.abs(s.wind).toFixed(1);
 
     // 族人名字与血量绘制在各自头顶，中上方不再重复显示信息
-    const switchBtn = document.getElementById("pvpSwitchBtn");
-    const alive = s.units.filter((u) => u.t === this.you && u.alive).length;
-    switchBtn.hidden = alive <= 1;
-    // 没有可切换的族人时，整个顶部状态条也隐藏
-    if (switchBtn.parentElement) {
-      switchBtn.parentElement.style.display = alive > 1 ? "" : "none";
-    }
-    if (this.mode === "realtime" && s.switchCd?.[this.you] > 0) {
-      switchBtn.textContent = `切换 ${Math.ceil(s.switchCd[this.you])}`;
-      switchBtn.disabled = true;
-    } else {
-      switchBtn.textContent = "切换";
-      switchBtn.disabled = false;
-    }
     this._refreshWeapons();
   }
 
@@ -1067,6 +1050,8 @@ export class PvpBattleView {
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }
+    // 诛仙阵阵图置于最上层，盖住单位与粒子特效
+    this._drawFormationArrays(ctx);
     ctx.restore();
     // 对话气泡：画在人物头顶，不参与镜像，保证文字方向正确
     this._drawChatBubbles(ctx);
@@ -1537,22 +1522,25 @@ export class PvpBattleView {
     const R = Math.max(90, (ev.radius || 80) * 0.9);
     const blast = ev.blast || ev.radius || 80;
     const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
-    // 攻击区域上空先展开一圈阵图，剑从阵中落下（与单机一致）
+    // 攻击区域上空先展开一圈阵图，剑从阵中缓缓探出（与单机一致）
     const arrayY = Math.max(62, groundAt(ev.x) - 250);
-    this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 2.7, seed: Math.random() * 10 });
+    this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 3.3, seed: Math.random() * 10 });
     this.swordFormation.push({
-      tx: ev.x, x: ev.x, y: arrayY - 8, vy: 2100, big: true, scale: 4.2, blast,
+      tx: ev.x, x: ev.x, y: arrayY - 24, vy: 0, maxVy: 2000, accel: 6400, big: true, scale: 4.2, blast,
+      emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
       gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
-      delay: 0.5, spawned: false,
+      delay: 0.4, spawned: false,
     });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const tx = clamp(ev.x + Math.cos(a) * R * (0.5 + Math.random() * 0.5), 24, W - 24);
       this.swordFormation.push({
-        tx, x: tx, y: arrayY + (Math.random() * 28 - 10), vy: 1500 + Math.random() * 400,
+        tx, x: tx, y: arrayY + (Math.random() * 14 - 26), vy: 0,
+        maxVy: 1500 + Math.random() * 300, accel: 5200,
+        emergeT: 0.45, emergeMax: 0.45, emergeSpeed: 48,
         big: false, scale: 1.15 + Math.random() * 0.4, blast,
         gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
-        delay: 0.62 + i * 0.035, spawned: false,
+        delay: 0.46 + i * 0.05, spawned: false,
       });
     }
     this.rings.push({ x: ev.x, y: arrayY, r: R * 1.15, life: 0.5, max: 0.5, color: "rgba(255,150,210,.7)" });
@@ -1575,9 +1563,15 @@ export class PvpBattleView {
         if (s.stuckT > s.fade) this.swordFormation.splice(i, 1);
         continue;
       }
-      // 阵图展开完成前，剑悬在阵中等待落下
+      // 阵图展开完成前，剑隐藏在阵中
       if (s.delay > 0) {
         s.delay -= dt;
+        continue;
+      }
+      // 缓缓探出：剑尖从阵面慢慢下探
+      if (s.emergeT > 0) {
+        s.emergeT = Math.max(0, s.emergeT - dt);
+        s.y += (s.emergeSpeed || 50) * dt;
         continue;
       }
       if (!s.spawned) {
@@ -1586,6 +1580,8 @@ export class PvpBattleView {
         this.rings.push({ x: s.x, y: s.y, r: (s.big ? 46 : 22) * 1.15, life: 0.22, max: 0.22, color: "rgba(255,150,210,.6)" });
         this._spawnFormationSparks(s.x, s.y, s.big ? 16 : 6, "#ff8ab8");
       }
+      // 探出后加速插下
+      s.vy = Math.min(s.maxVy || 1900, (s.vy || 0) + (s.accel || 5600) * dt);
       s.y += s.vy * dt;
       s.trail.push({ x: s.x, y: s.y });
       if (s.trail.length > 10) s.trail.shift();
@@ -1625,16 +1621,22 @@ export class PvpBattleView {
     }
   }
 
-  _drawFormationFx(ctx) {
-    // 先画上空阵图，再画剑与缠绕的细小雷霆
+  /** 绘制所有上空阵图（渲染末尾调用，保证阵图位于屏幕顶层） */
+  _drawFormationArrays(ctx) {
     for (const a of this.formationArrays) drawFormationArray(ctx, a);
+  }
+
+  _drawFormationFx(ctx) {
     if (!this.swordFormation.length) return;
     for (const s of this.swordFormation) {
-      if (!s.stuck) drawSwordAura(ctx, s);
+      // 等待与探出阶段不绘制剑气
+      if (!s.stuck && s.delay <= 0 && s.emergeT <= 0) drawSwordAura(ctx, s);
       ctx.save();
       ctx.translate(s.x, s.y);
       let alpha = 1;
       if (s.stuck) alpha = clamp(1 - s.stuckT / s.fade, 0, 1);
+      else if (s.delay > 0) alpha = 0;
+      else if (s.emergeT > 0) alpha = clamp(0.15 + (1 - s.emergeT / (s.emergeMax || 1)) * 0.85, 0, 1);
       ctx.globalAlpha = alpha;
       if (s.big) {
         ctx.shadowColor = "#ff6a9a";
