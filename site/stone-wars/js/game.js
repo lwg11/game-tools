@@ -2581,7 +2581,10 @@ if (u) u.jump(this._moveDir());
 document.getElementById("hudLevel").textContent = this.level.endless
 ? `无限模式 · ${this.era.name}`
 : `${this.era.name} · 第 ${this.level.id} 关 · ${this.level.name}`;
-    document.getElementById("hudTime").textContent = this.cheatRealtime ? "实时" : this.level.endless ? "∞" : String(this.turnNo);
+    // 实时开火没有回合概念：直接隐藏回合计数，避免“实时”常驻在屏幕上方
+    const turnBox = document.getElementById("hudTurn");
+    if (turnBox) turnBox.classList.toggle("hide-realtime", this.cheatRealtime);
+    document.getElementById("hudTime").textContent = this.level.endless ? "∞" : String(this.turnNo);
     document.getElementById("windVal").textContent = Math.abs(this.wind).toFixed(1);
     const arrow = document.getElementById("windArrow");
     arrow.style.transform = `rotate(${this.wind >= 0 ? 90 : -90}deg)`;
@@ -2601,10 +2604,7 @@ document.getElementById("hudLevel").textContent = this.level.endless
       const tc = this._weaponTurnCooldown(this.selectedWeapon);
       info.textContent = `${w.name} · 伤害 ${w.damage}${w.blast ? ` · 范围 ${w.blast}` : ""}${tc > 0 ? ` · ${tc}回合后可用` : ""}`;
       info.style.setProperty("--w-color", w.color);
-      info.classList.toggle("realtime", this.cheatRealtime);
     }
-    const badge = document.getElementById("realtimeBadge");
-    if (badge) badge.classList.toggle("show", this.cheatRealtime);
   }
 
   addText(x, y, text, color) {

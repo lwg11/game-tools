@@ -158,7 +158,7 @@ export class PvpBattleView {
     this._syncWeaponBar();
     const modeLabel = document.getElementById("pvpModeLabel");
     if (modeLabel) modeLabel.textContent = this.mode === "realtime" ? "实时开火" : "回合制";
-    document.getElementById("pvpRealtimeBadge")?.classList.toggle("show", this.mode === "realtime");
+    // 只在开局用横幅提示一次，不再常驻悬浮徽标
     this._banner(this.mode === "realtime" ? "实时开火 · 开始" : "战斗开始");
     if (!this.raf) {
       this.lastTs = performance.now();
