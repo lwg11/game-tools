@@ -24,7 +24,7 @@ export const WEAPONS = {
   },
   boulder: {
     id: "boulder", name: "石弹", short: "石", era: "stone", kind: "boulder",
-    desc: "重型抛射，落点范围伤害",
+    desc: "重型抛射，落地碎裂成弹片四溅",
     color: "#b8845a", speed: 900, gravity: 980, damage: 56, blast: 82,
     cooldown: 1.8, icon: "boulder",
   },
@@ -54,7 +54,7 @@ export const WEAPONS = {
   },
   meteor: {
     id: "meteor", name: "陨石", short: "陨", era: "stone", kind: "boulder",
-    desc: "召唤陨石，超大范围高伤害",
+    desc: "召唤陨石雨，超大范围高伤害",
     color: "#ff8a5a", speed: 700, gravity: 1150, damage: 88, blast: 150,
     cooldown: 4.5, icon: "meteor",
   },
@@ -80,19 +80,20 @@ export const WEAPONS = {
   // ------------------------------------------------------------ 铁骑时代
   crossbow: {
     id: "crossbow", name: "铁弩", short: "弩", era: "iron", kind: "spear",
-    desc: "高速弩箭，弹道比石矛更平直",
+    desc: "一次射出双发弩箭，弹道比石矛更平直",
     color: "#b9c4cf", speed: 1520, gravity: 360, damage: 38, blast: 28,
-    cooldown: 0.6, icon: "crossbow",
+    volley: 2, volleyMul: 0.8, spread: 0.018,
+    cooldown: 0.7, icon: "crossbow",
   },
   cannon: {
     id: "cannon", name: "加农炮", short: "炮", era: "iron", kind: "boulder",
-    desc: "铁球重炮，落点炸出大坑",
+    desc: "铁球重炮，落点炸出大坑并震晕敌人",
     color: "#8795a5", speed: 920, gravity: 1080, damage: 78, blast: 120,
     cooldown: 2.3, icon: "cannon",
   },
   firebomb: {
     id: "firebomb", name: "火油弹", short: "油", era: "iron", kind: "grenade",
-    desc: "陶罐火油，反弹后爆出大片火海",
+    desc: "陶罐火油，反弹后铺开大片火海",
     color: "#ff8a3a", speed: 820, gravity: 1000, damage: 64, blast: 108,
     fuse: 2.1, bounce: 0.42, cooldown: 1.7, icon: "firebomb",
   },
@@ -112,41 +113,42 @@ export const WEAPONS = {
   // ------------------------------------------------------------ 火器时代
   rifle: {
     id: "rifle", name: "火枪", short: "枪", era: "gun", kind: "spear",
-    desc: "射速极快的平射火枪，压制力强",
+    desc: "三连发平射火枪，射速极快，压制力强",
     color: "#ffe0a0", speed: 2000, gravity: 150, damage: 32, blast: 20,
-    cooldown: 0.34, icon: "rifle",
+    volley: 3, volleyMul: 0.55, spread: 0.022,
+    cooldown: 0.5, icon: "rifle",
   },
   mortar: {
     id: "mortar", name: "迫击炮", short: "迫", era: "gun", kind: "boulder",
-    desc: "高抛炮弹，超大范围爆炸",
+    desc: "高抛炮弹，超大范围爆炸并震晕敌人",
     color: "#9aa6b3", speed: 760, gravity: 1200, damage: 92, blast: 150,
     cooldown: 3.0, icon: "mortar",
   },
   rocket: {
     id: "rocket", name: "火箭弹", short: "箭", era: "gun", kind: "rocket",
-    desc: "带烟尾的高速火箭，命中剧烈爆炸",
+    desc: "带烟尾的火箭，越飞越快，命中剧烈爆炸",
     color: "#ff7a4a", speed: 1080, gravity: 260, damage: 100, blast: 138,
     cooldown: 3.0, icon: "rocket",
   },
   molotov: {
-    id: "molotov", name: "燃烧瓶", short: "燃", era: "gun", kind: "grenade",
-    desc: "爆炸后留下火海，持续灼烧敌人",
+    id: "molotov", name: "燃烧瓶", short: "燃", era: "gun", kind: "molotov",
+    desc: "碰触即碎，在地面铺开一片火海",
     color: "#ff6a3a", speed: 800, gravity: 980, damage: 40, blast: 80,
-    fuse: 1.6, bounce: 0.35, cooldown: 1.8, icon: "molotov",
+    cooldown: 1.8, icon: "molotov",
   },
   cluster: {
     id: "cluster", name: "集束弹", short: "集", era: "gun", kind: "split",
-    desc: "空中分裂成 5 个小弹，覆盖大片区域",
+    desc: "飞到半空自动炸开，分裂成 5 个小弹覆盖大片区域",
     color: "#e8a0ff", speed: 780, gravity: 900, damage: 22, blast: 48,
-    cooldown: 2.6, icon: "cluster",
+    fuse: 0.9, cooldown: 2.6, icon: "cluster",
   },
 
   // ------------------------------------------------------------ 机械时代
   laser: {
     id: "laser", name: "激光炮", short: "激", era: "mech", kind: "laser",
-    desc: "零重力光束，指哪打哪，可快速连射",
+    desc: "零重力光束，可贯穿成排敌人，指哪打哪",
     color: "#6fe8ff", speed: 2400, gravity: 0, damage: 70, blast: 74,
-    cooldown: 0.85, icon: "laser",
+    pierce: true, cooldown: 0.85, icon: "laser",
   },
   railgun: {
     id: "railgun", name: "电磁炮", short: "磁", era: "mech", kind: "laser",
@@ -283,6 +285,16 @@ export const WEAPON_ORDER = [
 ];
 
 /**
+ * 按时代汇总的全部武器（顺序与 WEAPON_ORDER 一致）。
+ * 无尽模式与联机武器池都使用这份完整列表，而不是阶段满配的子集。
+ */
+export const ALL_ERA_WEAPONS = WEAPON_ORDER.reduce((acc, id) => {
+  const era = (WEAPONS[id] && WEAPONS[id].era) || "stone";
+  (acc[era] || (acc[era] = [])).push(id);
+  return acc;
+}, {});
+
+/**
  * 每个时代的阶段递进武器栏（从低到高解锁，最多 9 格）。
  * 第 1 阶段只给基础武器，第 2 阶段解锁该时代剩余武器。
  */
@@ -320,13 +332,13 @@ export const CULTIVATION_STAGES = [
 // 无限模式进入修仙时代时直接解锁到最高境界的技能池
 STAGE_WEAPONS.cultivation = [CULTIVATION_STAGES[0].weapons, CULTIVATION_STAGES[CULTIVATION_STAGES.length - 1].weapons];
 
-/** 每个时代的全部武器（兼容/全解锁作弊用；正常流程请按阶段解锁） */
+/** 每个时代的全部武器（无尽/联机与全解锁作弊使用；正常流程请按阶段解锁） */
 export const ERA_WEAPONS = {
-  stone: STAGE_WEAPONS.stone[1],
-  iron: STAGE_WEAPONS.iron[1],
-  gun: STAGE_WEAPONS.gun[1],
-  mech: STAGE_WEAPONS.mech[1],
-  cultivation: CULTIVATION_STAGES[CULTIVATION_STAGES.length - 1].weapons,
+  stone: ALL_ERA_WEAPONS.stone,
+  iron: ALL_ERA_WEAPONS.iron,
+  gun: ALL_ERA_WEAPONS.gun,
+  mech: ALL_ERA_WEAPONS.mech,
+  cultivation: ALL_ERA_WEAPONS.cultivation,
 };
 
 /** 关卡所处的阶段（时代 + 阶段索引 + 阶段名） */
@@ -779,10 +791,11 @@ export function getEndlessLevel() {
       { x: 1000, type: "grunt" },
       { x: 1100, type: "grunt" },
     ],
-    weapons: ERA_WEAPONS.stone,
+    weapons: ALL_ERA_WEAPONS.stone,
     ammo: {
       spear: Infinity, boulder: 3, grenade: 3, banana: 2,
-      spike: 2, boomerang: 2, meteor: 1,
+      spike: 2, boomerang: 2, meteor: 1, watermelon: 2,
+      durian: 2, poisonshroom: 2,
     },
     windMax: 3,
     ai: 0.3,

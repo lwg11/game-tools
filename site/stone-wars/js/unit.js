@@ -33,6 +33,8 @@ export class Unit {
     this.poisonDps = 0;    // 中毒每秒伤害
     this.regenT = 0;       // 回血剩余时间
     this.regenRate = 0;    // 回血速率
+    this.markT = 0;        // 信号弹标记剩余时间
+    this.markMul = 2;      // 标记期间受到的伤害倍率
     this.flyT = 0;         // 飞行剩余时间（修仙模式）
     this.hoverH = 0;       // 悬浮高度（修仙模式）
     this.prevHp = hp;      // 上一回合血量（补天术用）
@@ -72,6 +74,7 @@ export class Unit {
       if (this.slowT <= 0) this.slowSrc = null;
     }
     if (this.stunT > 0) this.stunT -= dt;
+    if (this.markT > 0) this.markT = Math.max(0, this.markT - dt);
     if (this.poisonT > 0) {
       this.poisonT -= dt;
       this.poisonTick = (this.poisonTick || 0) - dt;
@@ -210,6 +213,12 @@ export class Unit {
   takeDamage(amount, sourceTeam) {
     if (!this.alive) return;
     if (this.team === 0 && this.game.cheatGod) return;
+    // 信号弹标记：下一次受到的伤害翻倍并消耗标记
+    if (this.markT > 0) {
+      amount *= this.markMul || 2;
+      this.markT = 0;
+      this.game.addText(this.x, this.y - 92, "标记引爆", "#ffd25e");
+    }
     // 护盾抵挡：优先消耗护盾值
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount);
@@ -252,6 +261,24 @@ export class Unit {
 
     ctx.save();
     ctx.globalAlpha = fade;
+    // 信号弹标记：头顶显示脉动的瞄准环
+    if (this.alive && this.markT > 0) {
+      const my = this.y - this.hoverH - (this.mount ? 96 : 78);
+      const pulse = 10 + Math.sin(t * 8) * 2;
+      ctx.strokeStyle = "rgba(255,210,94,.9)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.x, my, pulse, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(this.x - pulse - 4, my);
+      ctx.lineTo(this.x - pulse + 3, my);
+      ctx.moveTo(this.x + pulse - 3, my);
+      ctx.lineTo(this.x + pulse + 4, my);
+      ctx.moveTo(this.x, my - pulse - 4);
+      ctx.lineTo(this.x, my - pulse + 3);
+      ctx.stroke();
+    }
     // 脚下阴影（飞行时阴影留在地面）
     const mounted = this.mount && this.alive;
     ctx.fillStyle = "rgba(0,0,0,.28)";

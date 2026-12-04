@@ -11,7 +11,7 @@ import { initAccount } from "../../assets/js/account.js";
 import { icon, toast } from "../../assets/js/ui.js";
 import { audio } from "../../assets/js/audio.js";
 import { isCrazy, applyBodyMode } from "../../assets/js/mode.js";
-import { ENEMY_TYPES, ERAS, ERA_WEAPONS, LEVELS, THEMES, WEAPONS, WEAPON_ORDER, STAGE_WEAPONS, CULTIVATION_STAGES, ammoFor, getEndlessLevel, getEndlessEra, getEra, getLevel, stageIndexOf, stageNameOf, weaponsForLevel } from "./levels.js";
+import { ALL_ERA_WEAPONS, ENEMY_TYPES, ERAS, LEVELS, THEMES, WEAPONS, WEAPON_ORDER, STAGE_WEAPONS, CULTIVATION_STAGES, ammoFor, getEndlessLevel, getEndlessEra, getEra, getLevel, stageIndexOf, stageNameOf, weaponsForLevel } from "./levels.js";
 import { H, TAU, W, clamp, rand, teleportLanding } from "./common.js";
 import { Sfx } from "./sfx.js";
 import { Projectile, Unit } from "./entities.js";
@@ -68,7 +68,7 @@ class StoneWars {
     this.mendRewind = null;
     // 跳跃缓冲计时（修复移动键与跳跃键偶现不同步导致斜跳失效）
     this.jumpBufferT = 0;
-    this.weaponIds = [...ERA_WEAPONS.stone];
+    this.weaponIds = [...ALL_ERA_WEAPONS.stone];
     this.selectedWeapon = "spear";
     this.ammo = {};
     this.weaponReadyAt = {};
@@ -102,7 +102,7 @@ class StoneWars {
     this.cheatAllWeapons = false;   // 金手指：解锁全部技能与武器
     this.cheatNoCooldown = false;   // 金手指：技能武器无冷却
     this.cheatOpen = false;
-    this.baseWeaponIds = [...ERA_WEAPONS.stone];
+    this.baseWeaponIds = [...ALL_ERA_WEAPONS.stone];
     this.muzzleFlashes = [];
     this.glows = [];
     this.fires = [];
@@ -112,6 +112,8 @@ class StoneWars {
     this.terrainDirty = false;
     this.terrainDrawnFor = null;
     this.result = null;
+    // 胜负结算缓冲：等最后一击与死亡动画播完再弹出结果
+    this.endState = null;
     this.touch = { left: false, right: false };
     this.keys = {};
     this.hintTimer = null;
@@ -312,6 +314,23 @@ if (u) u.jump(this._moveDir());
           this.sfx.click();
         }
       }
+      // Q / E 循环切换武器，武器栏超过 9 格时也能用键盘操作
+      if (k === "q" || k === "e") {
+        const total = this.weaponIds.length;
+        if (!total) return;
+        let idx = this.weaponIds.indexOf(this.selectedWeapon);
+        for (let i = 1; i <= total; i++) {
+          const next = (idx + (k === "e" ? i : -i) + total * 2) % total;
+          const id = this.weaponIds[next];
+          if ((this.ammo[id] || 0) > 0) {
+            this.selectedWeapon = id;
+            this._refreshWeaponBar();
+            this.sfx.ensure();
+            this.sfx.click();
+            break;
+          }
+        }
+      }
     });
     window.addEventListener("keyup", (e) => {
       this.keys[e.key.toLowerCase()] = false;
@@ -356,7 +375,7 @@ if (u) u.jump(this._moveDir());
       <div class="lv-top"><span class="lv-num">∞<small>无限</small></span></div>
       <div>
         <div class="lv-name">无限模式</div>
-        <div class="lv-stars">${endlessBest > 0 ? `最高 ${endlessBest} 波` : "越战越强"}</div>
+        <div class="lv-stars">${endlessBest > 0 ? `最高 ${endlessBest} 波 · 无上限` : "越战越强 · 无上限"}</div>
       </div>
     </button>`);
     // 懒加载：关卡数量较多时先渲染首屏，滚动到哨兵再追加下一批
@@ -485,8 +504,8 @@ if (u) u.jump(this._moveDir());
       this.level.theme = cfg.theme;
       this.level.ai = cfg.ai;
       this.level.windMax = cfg.windMax;
-      const stages = STAGE_WEAPONS[cfg.era];
-      this.level.weapons = (stages && stages[stages.length - 1]) || ERA_WEAPONS[cfg.era] || ERA_WEAPONS.stone;
+      // 无尽模式：从检查点继续时直接解锁该时代的全部武器
+      this.level.weapons = ALL_ERA_WEAPONS[cfg.era] || ALL_ERA_WEAPONS.stone;
       // 从检查点继续时不再生成开局的第 0 波敌人，直接等待目标波次刷新
       this.level.enemies = [];
     }
@@ -525,6 +544,7 @@ if (u) u.jump(this._moveDir());
     this.time = 0;
     this.battleTime = 0;
     this.result = null;
+    this.endState = null;
     this.turnNo = 1;
     this.turnTeam = 0;
     this.moveBudget = this.maxMove;
@@ -832,9 +852,21 @@ if (u) u.jump(this._moveDir());
     const speed = w.speed * (0.5 + 0.5 * power);
     const ox = u.x;
     const oy = u.y - 44;
-    const shots = crazy
-      ? [{ a: angle - 0.05, mul: 1.8 }, { a: angle + 0.05, mul: 1.8 }]
-      : [{ a: angle, mul: 1 }];
+    // 连发类武器：铁弩双发、火枪三连发，一齐射出的弹道略微散开
+    let shots;
+    if (crazy) {
+      shots = [{ a: angle - 0.05, mul: 1.8 }, { a: angle + 0.05, mul: 1.8 }];
+    } else if (w.volley > 1) {
+      shots = [];
+      for (let i = 0; i < w.volley; i++) {
+        shots.push({
+          a: angle + (i - (w.volley - 1) / 2) * (w.spread || 0.02),
+          mul: w.volleyMul || 0.7,
+        });
+      }
+    } else {
+      shots = [{ a: angle, mul: 1 }];
+    }
     for (const s of shots) {
       const p = new Projectile(
         this, id,
@@ -1097,9 +1129,9 @@ if (u) u.jump(this._moveDir());
     }
   if (!this.enemies.some((u) => u.alive)) {
     if (this.level.endless) { this._updateEndless(0); return; }
-    this.finish(true); return;
+    this._queueEnd(true); return;
   }
-  if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下"); return; }
+  if (!this.players.some((u) => u.alive)) { this._queueEnd(false, "族人全部倒下"); return; }
   this.turnTeam = 0;
   this.phase = "aim";
     this.wind = this._rollWind();
@@ -1135,9 +1167,9 @@ if (u) u.jump(this._moveDir());
     if (this.phase === "over" || this.cheatRealtime) return;
     if (!this.enemies.some((u) => u.alive)) {
       if (this.level.endless) { this._updateEndless(0); return; }
-      this.finish(true); return;
+      this._queueEnd(true); return;
     }
-    if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下"); return; }
+    if (!this.players.some((u) => u.alive)) { this._queueEnd(false, "族人全部倒下"); return; }
     this.turnTeam = 1;
     this.phase = "enemyWait";
     this.moveBudget = 0;
@@ -1157,10 +1189,10 @@ if (u) u.jump(this._moveDir());
   const u = this._activeEnemy();
   if (!u) {
     if (this.level.endless) { this._updateEndless(0); return; }
-    this.finish(true); return;
+    this._queueEnd(true); return;
   }
   const targets = this.players.filter((p) => p.alive);
-  if (!targets.length) { this.finish(false, "族人全部倒下"); return; }
+  if (!targets.length) { this._queueEnd(false, "族人全部倒下"); return; }
   const nearest = targets.reduce((a, b) => (Math.abs(a.x - u.x) < Math.abs(b.x - u.x) ? a : b), targets[0]);
     const dist = Math.abs(nearest.x - u.x);
     let dir = 0;
@@ -1228,10 +1260,10 @@ if (u) u.jump(this._moveDir());
   const u = this._activeEnemy();
   if (!u) {
     if (this.level.endless) { this._updateEndless(0); return; }
-    this.finish(true); return;
+    this._queueEnd(true); return;
   }
   const targets = this.players.filter((p) => p.alive);
-  if (!targets.length) { this.finish(false, "族人全部倒下"); return; }
+  if (!targets.length) { this._queueEnd(false, "族人全部倒下"); return; }
   const accuracy = clamp((Number(this.level.ai) || 0.4) + this._difficulty().acc, 0, 0.98);
     targets.sort((a, b) => a.hp - b.hp || Math.abs(a.x - u.x) - Math.abs(b.x - u.x));
     // 关卡越靠后，AI 越倾向于集火残血目标
@@ -1553,10 +1585,20 @@ if (u) u.jump(this._moveDir());
     // 补天术：下一次敌方攻击结算后，回溯到锚定回合
     if (this.turnTeam === 1 && this.mendRewind) this._rewindMend();
     if (!this.enemies.some((u) => u.alive)) {
-if (this.level.endless) { this._updateEndless(0); return; }
-this.finish(true); return;
-}
-if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下"); return; }
+      if (this.level.endless) {
+        // 无尽模式：敌人清空不代表结束；但若玩家也全灭则结算
+        if (!this.players.some((u) => u.alive)) this._queueEnd(false, "族人全部倒下");
+        else this._updateEndless(0);
+        return;
+      }
+      this._queueEnd(true);
+      return;
+    }
+    if (!this.players.some((u) => u.alive)) {
+      if (this._rewindMend()) return;
+      this._queueEnd(false, "族人全部倒下");
+      return;
+    }
     if (this.turnTeam === 0) {
       this._beginEnemyTurn();
     } else {
@@ -1642,15 +1684,15 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     }
     if (!this.players.some((p) => p.alive)) {
       if (this._rewindMend()) return;
-      this.finish(false, "族人全部倒下");
-      return;
-    }
-    if (!this.enemies.some((e) => e.alive)) {
+      this._queueEnd(false, "族人全部倒下");
+    } else if (!this.enemies.some((e) => e.alive)) {
       if (this.level.endless) this._updateEndless(dt);
-      else { this.finish(true); return; }
+      else this._queueEnd(true);
     } else if (this.level.endless) {
       this._updateEndless(dt);
     }
+    // 结算缓冲：等弹道、剑雨、天雷全部结束且死亡动画播完，再真正判定胜负
+    if (this.endState && this._updateEndState(dt)) return;
     if ((this.ammo[this.selectedWeapon] || 0) <= 0) this.selectedWeapon = this._fallbackWeapon();
     this._refreshWeaponBar();
     this._refreshFireButton();
@@ -1754,11 +1796,10 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
       this.level.theme = eraCfg.theme;
       this.level.ai = eraCfg.ai;
       this.level.windMax = eraCfg.windMax;
-      // 解锁新时代武器（取该时代阶段递进的高阶段；全技能作弊开启时保持全量）
+      // 解锁新时代的全部武器（无尽模式不再截断为 9 格；全技能作弊开启时保持全量）
       if (!this.cheatAllWeapons) {
-        const stages = STAGE_WEAPONS[eraCfg.era];
-        const newWeapons = (stages && stages[stages.length - 1]) || ERA_WEAPONS[eraCfg.era] || ERA_WEAPONS.stone;
-        this.weaponIds = newWeapons.slice(0, 9);
+        const newWeapons = ALL_ERA_WEAPONS[eraCfg.era] || ALL_ERA_WEAPONS.stone;
+        this.weaponIds = [...newWeapons];
         this.ammo = ammoFor(this.level, this.weaponIds);
         this.selectedWeapon = this.weaponIds.find((k) => (this.ammo[k] || 0) > 0) || this.weaponIds[0];
         this._refreshWeaponBar();
@@ -1876,6 +1917,25 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     }
   }
 
+  /** 信号弹：标记范围内的敌人，使其下一次受到的伤害翻倍 */
+  markUnits(x, y, radius, team, dur = 8) {
+    let marked = 0;
+    for (const u of this.units) {
+      if (!u.alive || u.team === team) continue;
+      const d = Math.hypot(u.x - x, (u.y - 30) - y);
+      if (d > radius + 20) continue;
+      u.markT = Math.max(u.markT, dur);
+      u.markMul = 2;
+      marked += 1;
+      this.addText(u.x, u.y - 96, "标记", "#ffd25e");
+      this.spawnParticles(u.x, u.y - 40, 8, "#ffd25e", "spark");
+    }
+    if (marked) {
+      this.rings.push({ x, y, r: 8, max: radius, t: 0, life: 0.45, color: "rgba(255,210,94,.7)" });
+      this.sfx.tone(880, 0.12, "sine", 0.08);
+    }
+  }
+
   // ------------------------------------------------------------ 爆炸 / 伤害
   explode(x, y, radius, damage, team, kind = "blast", weaponType = null) {
     if (!this.terrain) return;
@@ -1897,10 +1957,12 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
       formation:  { ring: "#ff6a9a", glow: "rgba(255,106,154,.75)", flash: "#ff6a9a", spark: "#ffd8e8" },
       mend:       { ring: "#a8ffd8", glow: "rgba(168,255,216,.75)", flash: "#a8ffd8", spark: "#d8ffe8" },
     }[weaponType];
-    // 减速/中毒效果配置
+    // 减速/中毒/震晕效果配置：不同武器有不同控制手段
     const weaponSlow = weaponType === "soulchain" ? { dur: 3, mul: 0.35 }
       : weaponType === "storm" ? { dur: 4, mul: 0.3 } : null;
     const weaponPoison = weaponType === "poisonmist" ? { dur: 5, dps: 8 } : null;
+    const weaponStun = weaponType === "mortar" ? 0.85
+      : weaponType === "cannon" ? 0.55 : 0;
     // 爆炸威力决定摧毁次数：伤害越高，对高等级石块的摧毁越快
     const power = Math.max(radius * 0.8, damage * 0.8);
     this.terrain.carve(x, y, radius * 0.8, power);
@@ -2077,13 +2139,17 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
         color: "rgba(60,55,50,.45)", kind: "smoke", gravity: -30,
       });
     }
-    // 火焰残留：爆炸后地面继续燃烧，火舌、余烬与灼烧伤害（锁魂链只爆魂火不留火焰）
-    if (kind !== "spear" && kind !== "laser" && kind !== "chain") {
-      const groundY = this.terrain.surfaceBelow(x, Math.min(H - 16, y + radius * 0.9));
-      if (groundY !== null) {
+    // 火焰残留：只有火焰类武器会在地面留下火海，其它爆炸不再千篇一律地燃烧
+    const FIRE_WEAPONS = ["fireball", "firebomb", "molotov", "rocket", "meteor"];
+    if (FIRE_WEAPONS.includes(weaponType)) {
+      const pools = weaponType === "molotov" || weaponType === "firebomb" ? 3 : 1;
+      for (let i = 0; i < pools; i++) {
+        const fx = x + (pools === 1 ? 0 : (i - 1) * radius * 0.55);
+        const groundY = this.terrain.surfaceBelow(fx, Math.min(H - 16, y + radius * 0.9));
+        if (groundY === null) continue;
         const life = 1.0 + Math.min(1.0, radius / 240);
         this.fires.push({
-          x, y: groundY, r: Math.max(24, radius * 0.5),
+          x: fx, y: groundY, r: Math.max(24, radius * (pools > 1 ? 0.38 : 0.5)),
           life, max: life, acc: 0, dot: 0, team,
           damage: Math.max(1, Math.round(damage * 0.05)),
           seed: Math.random() * 10,
@@ -2095,6 +2161,7 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
       slow: weaponSlow,
       slowSrc: weaponType === "soulchain" ? "soulchain" : null,
       poison: weaponPoison,
+      stun: weaponStun,
     });
     this.sfx.explode(radius);
     // 爆炸把附近单位推下平台后，检查是否还有活人
@@ -2123,19 +2190,61 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
   }
 
   _checkEndState() {
-    if (this.phase === "over" || this.phase === "menu") return;
+    if (this.phase === "over" || this.phase === "menu" || this.endState) return;
     if (!this.players.some((u) => u.alive)) {
       if (this._rewindMend()) return;
-      this.finish(false, "族人全部倒下");
+      this._queueEnd(false, "族人全部倒下");
       return;
     }
     if (!this.enemies.some((u) => u.alive)) {
       if (this.level.endless) { this._updateEndless(0); return; }
-      this.finish(true);
+      this._queueEnd(true);
       return;
     }
     this._refreshFireButton();
     this._updateHUD();
+  }
+
+  /**
+   * 安排胜负结算：先锁定输入，等待最后一击的弹道、剑雨、天雷与死亡动画播完，
+   * 避免「敌人还没倒下就弹结算」的突兀体验。
+   */
+  _queueEnd(win, reason = "") {
+    if (this.phase === "over" || this.endState) return;
+    if (!win && this._rewindMend()) return;
+    this.endState = { win, reason, t: 1.0, maxWait: 9 };
+    this.phase = "ending";
+    this.aim.active = false;
+    this.aim.locked = false;
+    this.aim.startWorld = null;
+    this.aim.currentWorld = null;
+    this.aim.dragLen = 0;
+    this.enemyAim = null;
+    this.aiMove = null;
+    this.moveBudget = 0;
+    this._refreshFireButton();
+    this._updateHUD();
+  }
+
+  /** 最后一击是否已经结算完（没有飞行弹道与持续技能特效） */
+  _shotSettled() {
+    return !this.projectiles.length
+      && !this.swordRain.length
+      && !this.skyBolts.length
+      && !this.swordFormation.length;
+  }
+
+  /** 推进结算缓冲；返回 true 表示本帧后续逻辑可以跳过 */
+  _updateEndState(dt) {
+    const st = this.endState;
+    if (!st) return false;
+    st.maxWait -= dt;
+    if (this._shotSettled()) st.t -= dt;
+    if (st.t <= 0 || st.maxWait <= 0) {
+      this.endState = null;
+      this.finish(st.win, st.reason);
+    }
+    return true;
   }
 
   finish(win, reason = "") {
@@ -2286,7 +2395,7 @@ if (!this.players.some((u) => u.alive)) { this.finish(false, "族人全部倒下
     if (!this.level) return;
     this.weaponIds = on
       ? [...WEAPON_ORDER]
-      : [...(this.baseWeaponIds || ERA_WEAPONS[this.era.id] || ERA_WEAPONS.stone)];
+      : [...(this.baseWeaponIds || ALL_ERA_WEAPONS[this.era.id] || ALL_ERA_WEAPONS.stone)];
     this.ammo = ammoFor(this.level, this.weaponIds);
     this.selectedWeapon = this.weaponIds.find((k) => (this.ammo[k] || 0) > 0) || this.weaponIds[0];
     this.weaponReadyAt = {};

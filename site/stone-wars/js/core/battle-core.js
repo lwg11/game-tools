@@ -275,33 +275,51 @@ export class BattleCore {
     const ox = u.x + Math.cos(angle) * 26;
     const oy = u.y - 44 + Math.sin(angle) * 26;
     const kind = weapon.kind || "boulder";
-    const fuse = kind === "grenade" || kind === "skybolt" || kind === "zhuxian"
+    const fuse = kind === "grenade" || kind === "skybolt" || kind === "zhuxian" || id === "cluster"
       ? weapon.fuse
       : null;
-    this.projectiles.push({
-      id: ++this.projectileSeq,
-      type: id,
-      weapon,
-      kind,
-      team,
-      owner: u,
-      x: ox,
-      y: oy,
-      ox,
-      oy,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      age: 0,
-      rotation: angle,
-      fuse,
-      trail: [{ x: ox, y: oy }],
-      hitSet: new Set(),
-      returned: false,
-      maxLen: weapon.chainLen || 460,
-      dead: false,
-      damageMul: 1,
-      blastMul: 1,
-    });
+    // 连发类武器：铁弩双发、火枪三连发
+    const shots = [];
+    if (weapon.volley > 1) {
+      for (let i = 0; i < weapon.volley; i++) {
+        shots.push({
+          angle: angle + (i - (weapon.volley - 1) / 2) * (weapon.spread || 0.02),
+          mul: weapon.volleyMul || 0.7,
+        });
+      }
+    } else {
+      shots.push({ angle, mul: 1 });
+    }
+    for (const shot of shots) {
+      const sx = u.x + Math.cos(shot.angle) * 26;
+      const sy = u.y - 44 + Math.sin(shot.angle) * 26;
+      this.projectiles.push({
+        id: ++this.projectileSeq,
+        type: id,
+        weapon,
+        kind,
+        team,
+        owner: u,
+        x: sx,
+        y: sy,
+        ox: sx,
+        oy: sy,
+        vx: Math.cos(shot.angle) * speed,
+        vy: Math.sin(shot.angle) * speed,
+        age: 0,
+        rotation: shot.angle,
+        fuse,
+        trail: [{ x: sx, y: sy }],
+        hitSet: new Set(),
+        returned: false,
+        bounces: 0,
+        shard: false,
+        maxLen: weapon.chainLen || 460,
+        dead: false,
+        damageMul: shot.mul,
+        blastMul: 1,
+      });
+    }
     if (this.mode === "turn") {
       u.fired = true;
       this.phase = "flying";
@@ -406,14 +424,32 @@ export class BattleCore {
     if (this.mode === "turn" && this.phase === "flying") {
       if (!this.projectiles.length && !this.swordRain.length && !this.skyBolts.length && !this.swordFormation.length) {
         this.resolveT += step;
-        if (this.resolveT >= 0.65) {
+        // 有队伍全灭时不要切回合，交给下面的结算缓冲处理
+        const anyWiped = this.aliveCount(0) === 0 || this.aliveCount(1) === 0;
+        if (this.resolveT >= 0.65 && !anyWiped) {
           this._endTurn();
           return;
         }
       }
     }
 
-    if (this._checkTeamWipe()) return;
+    // 胜负判定：必须等最后一击的弹道/剑雨/天雷全部结算，并留出死亡动画时间，
+    // 避免「敌人还没倒下就直接结算」。
+    const wiped = this.aliveCount(0) === 0 || this.aliveCount(1) === 0;
+    const settled = !this.projectiles.length && !this.swordRain.length
+      && !this.skyBolts.length && !this.swordFormation.length;
+    if (settled) {
+      if (wiped) {
+        // 刚全灭时先留出 0.9 秒死亡动画时间，再真正结算
+        if ((this.wipeDelay || 0) <= 0) this.wipeDelay = 0.9;
+        this.wipeDelay = Math.max(0, this.wipeDelay - step);
+        if (this.wipeDelay <= 0 && this._checkTeamWipe()) return;
+      } else if (this._checkTeamWipe()) {
+        return;
+      }
+    } else if (wiped) {
+      this.wipeDelay = 0.9;
+    }
     if (this.mode === "realtime" && this.battleTime >= PVP_REALTIME_SECONDS) {
       this._finishByScore("时间到");
     }
@@ -565,6 +601,12 @@ export class BattleCore {
         return;
       }
     }
+    // 火箭弹：持续加速
+    if (p.type === "rocket" && !p.shard) {
+      const sp = Math.hypot(p.vx, p.vy) || 1;
+      p.vx += (p.vx / sp) * 560 * dt;
+      p.vy += (p.vy / sp) * 560 * dt;
+    }
     const speed = Math.hypot(p.vx, p.vy);
     const steps = clamp(Math.ceil((speed * dt) / 6), 1, 10);
     const h = dt / steps;
@@ -617,6 +659,25 @@ export class BattleCore {
           if (Math.abs(p.vy) < 55) p.vy = 0;
           if (Math.abs(p.vx) < 28) p.vx = 0;
           p.x = clamp(nx, 0, W);
+          continue;
+        }
+        // 链锤：撞地弹跳两次再爆炸
+        if (p.type === "flail" && !p.shard && (p.bounces || 0) < 2) {
+          const hitX = this.terrain.circleHit(nx, p.y, 3);
+          const hitY = this.terrain.circleHit(p.x, ny, 3);
+          p.bounces = (p.bounces || 0) + 1;
+          if (hitY) { p.vy = -Math.abs(p.vy) * 0.58; p.y -= 4; }
+          if (hitX) p.vx = -p.vx * 0.58;
+          if (!hitX && !hitY) {
+            p.vx *= -0.5;
+            p.vy = -Math.abs(p.vy) * 0.5;
+            p.y -= 5;
+          }
+          p.x = clamp(nx, 0, W);
+          if (Math.abs(p.vy) < 40 && Math.abs(p.vx) < 40) {
+            this._explode(p);
+            break;
+          }
           continue;
         }
         p.x = nx;
@@ -847,6 +908,63 @@ export class BattleCore {
       this.effects.push({ type: "terrain", ...this.terrainState() });
       return;
     }
+    // 石弹：落地碎裂，两块碎石向两侧飞溅
+    if (type === "boulder" && !p.shard) {
+      const power = Math.max(radius * 0.8, damage * 0.8);
+      if (radius > 0) this.terrain.carve(p.x, p.y, radius * 0.8, power);
+      this._explodeArea(p.x, p.y, radius, damage, p.team, { kind: "blast" });
+      this.effects.push({ type: "explosion", x: round1(p.x), y: round1(p.y), radius: Math.round(radius), power: Math.round(power), weapon: type });
+      for (let i = 0; i < 2; i++) {
+        const dir = i === 0 ? -1 : 1;
+        this._spawnShard(p, "boulder", 0.35, 0.45, p.x + dir * 6, p.y - 6,
+          dir * (180 + this.rng() * 140), -180 - this.rng() * 180);
+      }
+      return;
+    }
+    // 陨石：主爆 + 火海 + 四颗陨石从天空砸落
+    if (type === "meteor" && !p.shard) {
+      const power = Math.max(radius * 0.8, damage * 0.8);
+      if (radius > 0) this.terrain.carve(p.x, p.y, radius * 0.8, power);
+      this._explodeArea(p.x, p.y, radius, damage, p.team, { kind: "blast" });
+      this.effects.push({ type: "explosion", x: round1(p.x), y: round1(p.y), radius: Math.round(radius), power: Math.round(power), weapon: type });
+      this._spawnFirePools(p.x, p.y, p.team, type, radius, damage);
+      for (let i = 0; i < 4; i++) {
+        const tx = p.x + (this.rng() - 0.5) * 230;
+        this._spawnShard(p, "meteor", 0.45, 0.6, tx, -150 - this.rng() * 180,
+          (this.rng() - 0.5) * 40, 680 + this.rng() * 240);
+      }
+      return;
+    }
+    // 毒蘑菇：小爆炸 + 毒雾
+    if (type === "poisonshroom") {
+      if (radius > 0) this.terrain.carve(p.x, p.y, radius * 0.44, damage * 0.4);
+      this._explodeArea(p.x, p.y, radius * 0.55, damage * 0.5, p.team, { kind: "blast" });
+      this._poisonBurst(p.x, p.y, radius, damage * 0.4, p.team);
+      this.effects.push({ type: "explosion", x: round1(p.x), y: round1(p.y), radius: Math.round(radius * 0.44), power: Math.round(damage * 0.4), weapon: type });
+      return;
+    }
+    // 雷符：落点只降下一道粗雷
+    if (type === "thunder") {
+      if (radius > 0) this.terrain.carve(p.x, p.y, radius * 0.25, damage * 0.3);
+      this._explodeArea(p.x, p.y, radius * 0.3, damage * 0.2, p.team, { kind: "blast" });
+      this._spawnSkyBolts(p.x, p.y, p.team, damage, radius, 0);
+      this.effects.push({ type: "explosion", x: round1(p.x), y: round1(p.y), radius: Math.round(radius * 0.25), power: Math.round(damage * 0.3), weapon: type });
+      return;
+    }
+    // 信号弹：标记范围内敌人，下一次命中伤害翻倍
+    if (type === "flare") {
+      this._explodeArea(p.x, p.y, radius, damage, p.team, { kind: "spear" });
+      for (const u of this.units) {
+        if (!u.alive || u.team === p.team) continue;
+        if (Math.hypot(u.x - p.x, u.y - 30 - p.y) <= radius + 80) {
+          u.markT = 8;
+          u.markMul = 2;
+          this.effects.push({ type: "mark", x: round1(u.x), y: round1(u.y - 70), team: p.team, index: u.index });
+        }
+      }
+      this.effects.push({ type: "explosion", x: round1(p.x), y: round1(p.y), radius: 10, power: Math.round(damage), weapon: type });
+      return;
+    }
     // 西瓜 / 香蕉：主爆 + 分裂小弹
     if (type === "banana") {
       this._explodeArea(p.x, p.y, radius, damage, p.team, { kind: "blast" });
@@ -910,36 +1028,38 @@ export class BattleCore {
         }
       }
     }
-    // 信号弹：标记直接命中的目标，下次命中伤害翻倍
-    if (type === "flare" && p.impactUnit && p.impactUnit.alive) {
-      p.impactUnit.markT = 8;
-      p.impactUnit.markMul = 2;
-      this.effects.push({ type: "mark", x: round1(p.impactUnit.x), y: round1(p.impactUnit.y - 70), team: p.team, index: p.impactUnit.index });
-    }
     const power = Math.max(radius * 0.8, damage * 0.8);
     if (radius > 0) this.terrain.carve(p.x, p.y, radius * 0.8, power);
     this.effects.push({
       type: "explosion", x: round1(p.x), y: round1(p.y),
       radius: Math.round(radius), power: Math.round(power), weapon: type,
     });
-    // 火焰残留：地面持续燃烧，灼烧站在火里的敌人（与单机一致）
-    if (kind !== "spear" && kind !== "laser" && kind !== "chain") {
-      const groundY = this.terrain.surfaceBelow(p.x, Math.min(H - 16, p.y + radius * 0.9));
-      if (groundY !== null) {
-        const life = 1.0 + Math.min(1.0, radius / 240);
-        const fire = {
-          x: p.x, y: groundY, r: Math.max(24, radius * 0.5),
-          life, max: life, acc: 0, dot: 0, team: p.team,
-          damage: Math.max(1, Math.round(damage * 0.05)),
-        };
-        this.fires.push(fire);
-        this.effects.push({
-          type: "fire", x: round1(fire.x), y: round1(fire.y),
-          r: Math.round(fire.r), life: round2(fire.life), team: p.team,
-        });
-      }
+    this._spawnFirePools(p.x, p.y, p.team, type, radius, damage);
+    const stun = type === "mortar" ? 0.85 : type === "cannon" ? 0.55 : 0;
+    this._explodeArea(p.x, p.y, radius, damage, p.team, { kind, stun });
+  }
+
+  /** 火焰残留：只有火焰类武器会在地面留下火海 */
+  _spawnFirePools(x, y, team, type, radius, damage) {
+    const FIRE_WEAPONS = ["fireball", "firebomb", "molotov", "rocket", "meteor"];
+    if (!FIRE_WEAPONS.includes(type)) return;
+    const pools = type === "molotov" || type === "firebomb" ? 3 : 1;
+    for (let i = 0; i < pools; i++) {
+      const fx = x + (pools === 1 ? 0 : (i - 1) * radius * 0.55);
+      const groundY = this.terrain.surfaceBelow(fx, Math.min(H - 16, y + radius * 0.9));
+      if (groundY === null) continue;
+      const life = 1.0 + Math.min(1.0, radius / 240);
+      const fire = {
+        x: fx, y: groundY, r: Math.max(24, radius * (pools > 1 ? 0.38 : 0.5)),
+        life, max: life, acc: 0, dot: 0, team,
+        damage: Math.max(1, Math.round(damage * 0.05)),
+      };
+      this.fires.push(fire);
+      this.effects.push({
+        type: "fire", x: round1(fire.x), y: round1(fire.y),
+        r: Math.round(fire.r), life: round2(fire.life), team,
+      });
     }
-    this._explodeArea(p.x, p.y, radius, damage, p.team, { kind });
   }
 
   /** 生成分裂小弹（与单机 bananaSmall 一致） */
@@ -979,6 +1099,34 @@ export class BattleCore {
     });
   }
 
+  /** 生成碎裂子投射物（石弹碎石 / 陨石雨等） */
+  _spawnShard(parent, type, damageMul, blastMul, x, y, vx, vy) {
+    const base = WEAPONS[type] || WEAPONS.boulder;
+    const damage = parent.weapon.damage * (parent.damageMul || 1) * damageMul;
+    const blast = parent.weapon.blast * (parent.blastMul || 1) * blastMul;
+    this.projectiles.push({
+      id: ++this.projectileSeq,
+      type,
+      weapon: { ...base, damage, blast },
+      kind: base.kind || "boulder",
+      team: parent.team,
+      owner: parent.owner,
+      x, y, ox: x, oy: y, vx, vy,
+      age: 0,
+      rotation: Math.atan2(vy, vx),
+      fuse: null,
+      trail: [],
+      hitSet: new Set(),
+      returned: false,
+      bounces: 0,
+      shard: true,
+      maxLen: 0,
+      dead: false,
+      damageMul: 1,
+      blastMul: 1,
+    });
+  }
+
   /** 范围伤害（数值对齐单机 _damageUnitsInRadius） */
   _explodeArea(x, y, radius, damage, team, opts = {}) {
     for (const u of this.units) {
@@ -1003,6 +1151,11 @@ export class BattleCore {
         u.slowMul = opts.slow.mul;
         u.slowSrc = opts.slow.src || null;
         this.effects.push({ type: "slow", x: round1(u.x), y: round1(u.y - 74), team });
+      }
+      // 震晕：加农炮/迫击炮的冲击波
+      if (opts.stun && u.alive) {
+        u.stunT = Math.max(u.stunT, opts.stun);
+        this.effects.push({ type: "stun", x: round1(u.x), y: round1(u.y - 74), team });
       }
     }
   }
@@ -1104,8 +1257,8 @@ export class BattleCore {
     }
   }
 
-  /** 天雷灭世：主雷 + 周围 14 道落雷 */
-  _spawnSkyBolts(x, y, team, damage, blast) {
+  /** 天雷：主雷 + 周围落雷（count=0 时只落一道主雷，用于雷符） */
+  _spawnSkyBolts(x, y, team, damage, blast, count = 14) {
     const R = Math.max(120, blast || 160);
     const cx = clamp(x, 30, W - 30);
     const groundAt = (px) => {
@@ -1116,7 +1269,7 @@ export class BattleCore {
       tx: cx, ty: groundAt(cx), delay: 0, t: 0, struck: false, main: true,
       team, damage, radius: Math.max(90, R * 0.62),
     });
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < count; i++) {
       const tx = clamp(cx + (this.rng() * 2 - 1) * R * (0.25 + this.rng() * 0.75), 20, W - 20);
       this.skyBolts.push({
         tx, ty: groundAt(tx),
@@ -1125,7 +1278,7 @@ export class BattleCore {
         team, damage, radius: Math.max(56, R * 0.34),
       });
     }
-    this.effects.push({ type: "skybolt", x: round1(cx), y: round1(groundAt(cx)), radius: Math.round(R), team });
+    this.effects.push({ type: "skybolt", x: round1(cx), y: round1(groundAt(cx)), radius: Math.round(R), count, team });
   }
 
   _updateSkyBolts(dt) {
@@ -1432,6 +1585,8 @@ export class BattleCore {
 
   _endTurn() {
     if (this.result) return;
+    // 已有队伍全灭时交给主循环的结算缓冲处理，先不切换回合
+    if (this.aliveCount(0) === 0 || this.aliveCount(1) === 0) return;
     if (this._checkTeamWipe()) return;
     const finishedTeam = this.turnTeam;
     this.inputs[0].move = 0;

@@ -355,6 +355,8 @@ export class PvpBattleView {
         this._pushText(ev.x, ev.y, "减速", "#b48ce8");
       } else if (ev.type === "poison") {
         this._pushText(ev.x, ev.y, "中毒", "#8aff6a");
+      } else if (ev.type === "stun") {
+        this._pushText(ev.x, ev.y, "震晕", "#ffd08a");
       } else if (ev.type === "terrain") {
         this.applyTerrain(ev);
       } else if (ev.type === "swordrain") {
@@ -1401,7 +1403,8 @@ export class PvpBattleView {
       tx: ev.x, ty: groundAt(ev.x), delay: 0, t: 0, struck: false, main: true,
       segs: makeSegs(ev.x, groundAt(ev.x), 26), radius: Math.max(90, R * 0.62),
     });
-    for (let i = 0; i < 14; i++) {
+    const count = Number.isFinite(ev.count) ? ev.count : 14;
+    for (let i = 0; i < count; i++) {
       const tx = clamp(ev.x + (Math.random() * 2 - 1) * R * (0.25 + Math.random() * 0.75), 20, W - 20);
       const ty = groundAt(tx);
       this.skyBolts.push({
@@ -1434,9 +1437,9 @@ export class PvpBattleView {
       if (!b.struck) continue;
       const k = clamp(1 - (b.t - b.delay) / 0.35, 0, 1);
       const layers = [
-        [b.main ? 12 : 7, `rgba(255,236,140,${0.5 * k})`],
-        [b.main ? 8 : 4.5, `rgba(255,246,200,${0.65 * k})`],
-        [b.main ? 4.5 : 2.6, `rgba(255,255,255,${0.95 * k})`],
+        [b.main ? 20 : 11, `rgba(255,236,140,${0.5 * k})`],
+        [b.main ? 13 : 7, `rgba(255,246,200,${0.65 * k})`],
+        [b.main ? 7 : 4.2, `rgba(255,255,255,${0.95 * k})`],
       ];
       for (const [lw, col] of layers) {
         ctx.strokeStyle = col;
@@ -1462,7 +1465,7 @@ export class PvpBattleView {
     const blast = ev.blast || ev.radius || 80;
     const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
     this.swordFormation.push({
-      tx: ev.x, x: ev.x, y: -180, vy: 2100, big: true, scale: 2.8, blast,
+      tx: ev.x, x: ev.x, y: -220, vy: 2100, big: true, scale: 4.2, blast,
       gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
     });
     for (let i = 0; i < 8; i++) {
@@ -1470,7 +1473,7 @@ export class PvpBattleView {
       const tx = clamp(ev.x + Math.cos(a) * R * (0.5 + Math.random() * 0.5), 24, W - 24);
       this.swordFormation.push({
         tx, x: tx, y: -140 - Math.random() * 160, vy: 1500 + Math.random() * 400,
-        big: false, scale: 0.85 + Math.random() * 0.3, blast,
+        big: false, scale: 1.15 + Math.random() * 0.4, blast,
         gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
       });
     }

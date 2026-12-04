@@ -215,12 +215,17 @@ export function mountCultivation(StoneWars) {
           u.poisonDps = opts.poison.dps;
           this.addText(u.x, u.y - 92, "中毒", "#8aff6a");
         }
+        // 震晕：迫击炮/加农炮的冲击波让敌人短暂无法行动
+        if (opts.stun && u.alive) {
+          u.stunT = Math.max(u.stunT, opts.stun);
+          this.addText(u.x, u.y - 92, "震晕", "#ffd08a");
+        }
       }
     },
 
     // ------------------------------------------------------------ 天雷灭世：天降雷霆
-    /** 引雷子落点处，大范围内降下多道雷霆（灼裂落点土石，但破坏力小于爆炸） */
-    spawnSkyLightning(x, y, team, damage, blast) {
+    /** 引雷子落点处降下雷霆；count 为周围随机落雷数量（0 表示只劈一道主雷） */
+    spawnSkyLightning(x, y, team, damage, blast, count = 14) {
       if (!this.terrain) return;
       const R = Math.max(120, blast || 160);
       const hitSet = new Set();
@@ -233,7 +238,6 @@ export function mountCultivation(StoneWars) {
         team, damage, radius: Math.max(90, R * 0.62), hitSet,
       });
       // 周围随机落雷，形成大范围雷暴
-      const count = 14;
       for (let i = 0; i < count; i++) {
         const tx = clamp(cx + rand(-R, R) * rand(0.25, 1), 20, W - 20);
         this.skyBolts.push({
@@ -300,11 +304,11 @@ export function mountCultivation(StoneWars) {
       for (const b of this.skyBolts) {
         if (!b.struck || !b.segs) continue;
         const k = clamp(1 - (b.t - b.delay) / b.dur, 0, 1);
-        // 闪电加粗：外层金色光柱 + 内层白芯，看着更有威力
+        // 闪电加粗：外层金色光柱 + 内层白芯，雷霆更粗更有压迫感
         const layers = [
-          [b.main ? 12 : 7, `rgba(255,236,140,${0.5 * k})`],
-          [b.main ? 8 : 4.5, `rgba(255,246,200,${0.65 * k})`],
-          [b.main ? 4.5 : 2.6, `rgba(255,255,255,${0.95 * k})`],
+          [b.main ? 20 : 11, `rgba(255,236,140,${0.5 * k})`],
+          [b.main ? 13 : 7, `rgba(255,246,200,${0.65 * k})`],
+          [b.main ? 7 : 4.2, `rgba(255,255,255,${0.95 * k})`],
         ];
         for (const [lw, col] of layers) {
           ctx.strokeStyle = col;
@@ -338,8 +342,8 @@ export function mountCultivation(StoneWars) {
       const hitSet = new Set();
       // 主巨剑：自苍穹最高处直插而下，穿透一切建筑直到地面
       this.swordFormation.push({
-        big: true, scale: 2.8,
-        tx: cx, x: cx, y: -180,
+        big: true, scale: 4.2,
+        tx: cx, x: cx, y: -220,
         vy: 2100, team, damage, blast,
         gy: groundAt(cx), stuck: false, stuckT: 0,
         fade: 1.8, hitSet, trail: [],
@@ -350,7 +354,7 @@ export function mountCultivation(StoneWars) {
         const a = (i / count) * TAU;
         const tx = clamp(cx + Math.cos(a) * R * rand(0.5, 1), 24, W - 24);
         this.swordFormation.push({
-          big: false, scale: rand(0.85, 1.15),
+          big: false, scale: rand(1.15, 1.55),
           tx, x: tx, y: -140 - rand(0, 160),
           vy: rand(1500, 1900), team, damage, blast,
           gy: groundAt(tx), stuck: false, stuckT: 0,
@@ -380,7 +384,7 @@ export function mountCultivation(StoneWars) {
             if (!u.alive || u.team === s.team || s.hitSet.has(u)) continue;
             const dx = s.x - u.x;
             const dy = s.y - (u.y - 30);
-            if (dx * dx + dy * dy < 44 * 44) {
+            if (dx * dx + dy * dy < 62 * 62) {
               s.hitSet.add(u);
               u.takeDamage(s.damage * 0.8, s.team);
               this.spawnParticles(s.x, s.y, 8, "#ff6a9a", "spark");
@@ -442,8 +446,8 @@ export function mountCultivation(StoneWars) {
         if (!s.stuck && s.trail.length > 1) {
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
-          ctx.strokeStyle = s.big ? "rgba(255,106,154,.5)" : "rgba(255,150,180,.35)";
-          ctx.lineWidth = s.big ? 5 : 2.5;
+          ctx.strokeStyle = s.big ? "rgba(255,106,154,.55)" : "rgba(255,150,180,.35)";
+          ctx.lineWidth = s.big ? 8 : 3;
           ctx.beginPath();
           s.trail.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
           ctx.stroke();

@@ -100,7 +100,10 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   for (const u of core.units) {
     if (u.team === 1) core._damageUnit(u, 9999, 0);
   }
-  core.tick(1 / 30);
+  // 全灭后要等死亡动画缓冲（0.9s）再结算
+  for (let i = 0; i < 12; i++) core.tick(1 / 30);
+  check("全灭后先播放死亡动画不立即结算", !core.result);
+  for (let i = 0; i < 40; i++) core.tick(1 / 30);
   check("一方全灭结束对局", core.result && core.result.winner === 0, JSON.stringify(core.result));
   check("击杀数统计", core.stats[0].kills === 3, JSON.stringify(core.stats[0]));
 }
@@ -153,7 +156,7 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
     names: ["甲", "乙"], settings: { era: "cultivation", weapons: full, unitCount: 5 },
   });
   check("5v5 共 10 名族人", core.units.length === 10, String(core.units.length));
-  check("修仙满配 9 把武器", core.weaponPool.length === 9, String(core.weaponPool.length));
+  check("修仙满配全部技能", core.weaponPool.length === full.length, String(core.weaponPool.length));
   check("武器库与时代一致", core.weaponPool.join(",") === full.join(","));
   const sub = new BattleCore({
     mode: "turn", map: PVP_MAPS[0], seed: 10, names: ["甲", "乙"],
@@ -269,8 +272,9 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   check("跨时代武器被拒绝", normalizeRoomSettings({ era: "stone", weapons: ["laser"] }, "stone").ok === false);
   const clamp = normalizeRoomSettings({ era: "cultivation", unitCount: 99 }, "stone");
   check("族人数上限 5", clamp.ok && clamp.settings.unitCount === 5);
-  const nine = normalizeRoomSettings({ era: "cultivation", weapons: pvpWeaponPool("cultivation") }, "stone");
-  check("9 把武器白名单合法", nine.ok && nine.settings.weapons.length === 9);
+  const all = pvpWeaponPool("cultivation");
+  const fullPool = normalizeRoomSettings({ era: "cultivation", weapons: all }, "stone");
+  check("全部技能白名单合法", fullPool.ok && fullPool.settings.weapons.length === all.length);
 }
 
 // 15. 诛仙阵：与单机一致的落剑模拟（穿透伤害 / 损伤地形耐久 / 逐把落地）

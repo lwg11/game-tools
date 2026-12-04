@@ -312,6 +312,14 @@ body.normal-mode #hudCheat { display: none; }
   .weapon-bar.aiming {
     transform: translateX(-50%) translateY(6px);
   }
+  /* 武器栏可能有 15 格（无尽/全解锁）：桌面端自动换行，避免超出屏幕 */
+  .weapon-bar.expanded .weapon-list {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: min(92vw, 980px);
+    max-height: 46vh;
+    overflow-y: auto;
+  }
 }
 
 /* ---- 手机横屏（矮屏）：武器栏底部居中，在前后和跳跃中间，不遮挡 ---- */

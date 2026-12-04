@@ -6,7 +6,7 @@
  * - 竞技武器池（按时代解锁全部武器，与单机满配武器栏一致）
  * - 回合/实时模式的节奏参数
  */
-import { ERA_WEAPONS, WEAPONS } from "../levels.js";
+import { ALL_ERA_WEAPONS, WEAPONS } from "../levels.js";
 
 export const PVP_VERSION = 2;
 export const PVP_UNIT_COUNT = 3;
@@ -23,8 +23,10 @@ export const PVP_WIND_MAX = 2;
 export const PVP_WIND_INTERVAL = 7;
 export const PVP_RECONNECT_TURN = 60;
 export const PVP_RECONNECT_REALTIME = 30;
-/** 每个房间武器栏上限（单机满配也是 9 格） */
-export const PVP_WEAPON_MAX = 9;
+/** 每个房间武器栏上限：修仙时代技能最多，取其全量数量 */
+export const PVP_WEAPON_MAX = Math.max(
+  ...Object.values(ALL_ERA_WEAPONS).map((ids) => ids.length),
+);
 
 /**
  * 可匹配的时代。
@@ -73,13 +75,13 @@ export const PVP_MAPS = [
   { key: "palace", name: "天宫台阶", id: 47, era: "cultivation", style: "palace", theme: "palace", seed: 72121 },
 ];
 
-/** 各时代可用的全部武器（与单机满配武器栏一致，修仙为渡劫期 9 格） */
+/** 各时代可用的全部武器（与单机无尽模式一致，包含该时代全部技能） */
 export const PVP_WEAPON_POOL = {
-  stone: [...ERA_WEAPONS.stone],
-  iron: [...ERA_WEAPONS.iron],
-  gun: [...ERA_WEAPONS.gun],
-  mech: [...ERA_WEAPONS.mech],
-  cultivation: [...ERA_WEAPONS.cultivation],
+  stone: [...ALL_ERA_WEAPONS.stone],
+  iron: [...ALL_ERA_WEAPONS.iron],
+  gun: [...ALL_ERA_WEAPONS.gun],
+  mech: [...ALL_ERA_WEAPONS.mech],
+  cultivation: [...ALL_ERA_WEAPONS.cultivation],
 };
 
 /**
@@ -130,7 +132,7 @@ export function pvpMapsForEra(era) {
  * 校验并归一化房间设置。返回 {ok, settings?, error?}
  * - era：必须是具体时代（好友房不随机）
  * - mapKey：必须是该时代地图
- * - weapons：必须是该时代武器子集，1~9 把
+ * - weapons：必须是该时代武器子集，1 把起，最多为该时代全部技能数
  * - unitCount：1~5
  */
 export function normalizeRoomSettings(input = {}, fallbackEra = "stone") {

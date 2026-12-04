@@ -19,10 +19,14 @@ export class Projectile {
     this.rotation = Math.atan2(vy, vx);
     this.trail = [];
     this.lastBounce = 0;
+    this.bounces = 0;
     this.hitSet = new Set();
     this.returned = false;
     this.smokeT = 0;
-    this.fuse = this.kind === "grenade" || this.kind === "skybolt" || this.kind === "zhuxian"
+    this.spawnDelay = 0;   // 延迟出场（天降陨石等）
+    this.shard = false;    // 碎裂产生的子投射物，不再触发本体特效
+    this.durianBounced = false;
+    this.fuse = this.kind === "grenade" || this.kind === "skybolt" || this.kind === "zhuxian" || this.type === "cluster"
       ? this.weapon.fuse
       : type === "bananaSmall" ? 0.9 : null;
     this.r = this.kind === "boulder" ? 8 : this.kind === "spike" ? 9 : this.kind === "spear" ? 4 : 6;
@@ -46,7 +50,18 @@ export class Projectile {
 
   update(dt) {
     if (this.dead) return;
+    if (this.spawnDelay > 0) {
+      this.spawnDelay -= dt;
+      return;
+    }
     this.age += dt;
+    // 火箭弹：飞行中持续加速，越飞越快
+    if (this.type === "rocket" && !this.shard) {
+      const sp = Math.hypot(this.vx, this.vy) || 1;
+      const acc = 560;
+      this.vx += (this.vx / sp) * acc * dt;
+      this.vy += (this.vy / sp) * acc * dt;
+    }
     if (this.kind === "spike") {
       this.updateSpike(dt);
       return;
@@ -75,6 +90,8 @@ export class Projectile {
     const steps = clamp(Math.ceil((speed * dt) / 6), 1, 10);
     const h = dt / steps;
     for (let i = 0; i < steps && !this.dead; i++) {
+      // 无人机：命中前自动追踪最近的敌人
+      if (this.type === "drone") this._steerDrone(h);
       this.vx += this.game.wind * 27 * h;
       this.vy += w.gravity * h;
       const nx = this.x + this.vx * h;
@@ -130,6 +147,28 @@ export class Projectile {
           this.x = clamp(nx, 0, W);
           continue;
         }
+        // 链锤：撞地后弹跳两次再爆炸，能越过掩体继续砸人
+        if (this.type === "flail" && !this.shard && this.bounces < 2) {
+          const hitX = this.game.terrain.circleHit(nx, this.y, 3);
+          const hitY = this.game.terrain.circleHit(this.x, ny, 3);
+          this.bounces += 1;
+          if (hitY) {
+            this.vy = -Math.abs(this.vy) * 0.58;
+            this.y -= 4;
+          }
+          if (hitX) this.vx = -this.vx * 0.58;
+          if (!hitX && !hitY) {
+            this.vx *= -0.5;
+            this.vy = -Math.abs(this.vy) * 0.5;
+            this.y -= 5;
+          }
+          this.x = clamp(nx, 0, W);
+          if (Math.abs(this.vy) < 40 && Math.abs(this.vx) < 40) {
+            this.explode();
+            return;
+          }
+          continue;
+        }
         this.x = nx;
         this.y = ny;
         this.explode();
@@ -173,12 +212,21 @@ export class Projectile {
     }
   }
 
-  /** 刺球：贴地滚动，撞墙反弹，碰敌即爆 */
+  /** 刺球：贴地滚动，撞墙反弹，碰敌即爆；榴莲会先炸开再弹跳一次 */
   updateSpike(dt) {
     const g = this.game;
     for (const u of g.units) {
-      if (!u.alive || u.team === this.team) continue;
+      if (!u.alive || u.team === this.team || this.hitSet.has(u)) continue;
       if (this.hitsUnit(u, this.x, this.y, 4)) {
+        if (this.type === "durian" && !this.durianBounced) {
+          this.durianBounced = true;
+          this.hitSet.add(u);
+          g.explode(this.x, this.y, this.weapon.blast * 0.65, this.weapon.damage * 0.7, this.team, "blast", "durian");
+          this.vy = -430;
+          this.vx *= -0.55;
+          this.y -= 6;
+          continue;
+        }
         this.explode();
         return;
       }
@@ -371,6 +419,27 @@ export class Projectile {
     if (this.age > 3.6) this.explode();
   }
 
+  /** 无人机：把速度方向缓慢转向最近的敌人 */
+  _steerDrone(h) {
+    let best = null;
+    let bestD = Infinity;
+    for (const u of this.game.units) {
+      if (!u.alive || u.team === this.team) continue;
+      const d = Math.hypot(u.x - this.x, u.y - 30 - this.y);
+      if (d < bestD) { bestD = d; best = u; }
+    }
+    if (!best) return;
+    const target = Math.atan2(best.y - 30 - this.y, best.x - this.x);
+    const cur = Math.atan2(this.vy, this.vx);
+    let delta = target - cur;
+    while (delta > Math.PI) delta -= TAU;
+    while (delta < -Math.PI) delta += TAU;
+    const turn = clamp(delta, -3.2 * h, 3.2 * h);
+    const speed = Math.hypot(this.vx, this.vy);
+    this.vx = Math.cos(cur + turn) * speed;
+    this.vy = Math.sin(cur + turn) * speed;
+  }
+
   /** 命中判定：头、躯干、坐骑分开算，避免打头时从身体上方穿过去 */
   hitsUnit(u, px, py, pad = 0) {
     const s = u.scale || 1;
@@ -411,11 +480,69 @@ export class Projectile {
       g.sfx.tone(140, 0.18, "triangle", 0.12);
       return;
     }
+    // 石弹：落地炸裂，两块碎石向两侧飞溅
+    if (this.type === "boulder" && !this.shard) {
+      g.explode(this.x, this.y, blast, dmg, this.team, "blast", this.type);
+      for (let i = 0; i < 2; i++) {
+        const dir = i === 0 ? -1 : 1;
+        const p = new Projectile(g, "boulder", this.x + dir * 6, this.y - 6,
+          dir * rand(180, 320), rand(-360, -180), this.team);
+        p.weapon = { ...this.weapon, damage: dmg * 0.35, blast: blast * 0.45 };
+        p.damageMul = 1;
+        p.shard = true;
+        g.projectiles.push(p);
+      }
+      return;
+    }
+    // 陨石：主爆之后，四颗陨石从天空不同高度砸落
+    if (this.type === "meteor" && !this.shard) {
+      g.explode(this.x, this.y, blast, dmg, this.team, "blast", this.type);
+      for (let i = 0; i < 4; i++) {
+        const tx = this.x + rand(-115, 115);
+        const p = new Projectile(g, "meteor", tx, -150 - rand(0, 180),
+          rand(-20, 20), rand(680, 920), this.team);
+        p.weapon = { ...this.weapon, damage: dmg * 0.45, blast: blast * 0.6 };
+        p.damageMul = 1;
+        p.shard = true;
+        g.projectiles.push(p);
+      }
+      return;
+    }
+    // 毒蘑菇：小爆炸后留下大片毒雾
+    if (this.type === "poisonshroom") {
+      g.explode(this.x, this.y, blast * 0.55, dmg * 0.5, this.team, "blast", this.type);
+      g.poisonCloudBurst(this.x, this.y, blast, dmg * 0.4, this.team);
+      return;
+    }
+    // 雷符：落点只降下一道粗雷
+    if (this.type === "thunder") {
+      g.explode(this.x, this.y, blast * 0.3, dmg * 0.2, this.team, "blast", this.type);
+      g.spawnSkyLightning(this.x, this.y, this.team, dmg, blast, 0);
+      return;
+    }
+    // 信号弹：标记范围内敌人，下一次命中伤害翻倍
+    if (this.type === "flare") {
+      g.explode(this.x, this.y, blast, dmg, this.team, "spear", this.type);
+      g.markUnits(this.x, this.y, blast + 60, this.team, 8);
+      return;
+    }
+    // 引力弹：先把周围敌人拉向爆心，再走通用爆炸
+    if (this.type === "gravity") {
+      for (const u of g.units) {
+        if (!u.alive || u.team === this.team) continue;
+        const d = Math.hypot(u.x - this.x, u.y - 30 - this.y);
+        if (d < blast + 80) {
+          u.vx += Math.sign(this.x - u.x || 1) * 160;
+          u.onGround = false;
+        }
+      }
+    }
     if (this.type === "banana") {
-      g.explode(this.x, this.y, blast, dmg, this.team, "blast");
+      g.explode(this.x, this.y, blast, dmg, this.team, "blast", this.type);
       for (let i = 0; i < 3; i++) {
         const p = new Projectile(g, "bananaSmall", this.x + rand(-6, 6), this.y - 4, rand(-230, 230), rand(-390, -160), this.team);
         p.damageMul = this.damageMul;
+        p.blastMul = this.blastMul;
         g.projectiles.push(p);
       }
     } else if (this.kind === "split") {
@@ -505,6 +632,33 @@ export class Projectile {
       ctx.lineTo(0, 0);
       ctx.lineTo(-2, 5);
       ctx.stroke();
+    } else if (type === "meteor") {
+      // 陨石：燃烧的巨石 + 火焰拖尾
+      ctx.rotate(this.rotation);
+      ctx.globalCompositeOperation = "lighter";
+      const mg = ctx.createRadialGradient(0, 0, 0, 0, 0, 24);
+      mg.addColorStop(0, "rgba(255,150,80,.6)");
+      mg.addColorStop(1, "rgba(255,80,30,0)");
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "#7a4a32";
+      ctx.strokeStyle = "#2a1610";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.shard ? 7 : 12, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ff8a4a";
+      ctx.beginPath();
+      ctx.arc(-3, -3, this.shard ? 3 : 5, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = "#ffd08a";
+      ctx.beginPath();
+      ctx.arc(-4, -4, this.shard ? 1.4 : 2.2, 0, TAU);
+      ctx.fill();
     } else if (type === "stonewall") {
       // 搬山术：不规则巨石 + 土石裂纹 + 灵光
       ctx.rotate(this.rotation);
