@@ -328,9 +328,28 @@ const SMOKE_TASKS = [
       g.ammo = { dragonpalm: 9 };
       g.firePlayer(-0.6, 0.7);
       flushFrames(10);
+      const hpBefore = g.terrain.hp ? g.terrain.hp.slice() : null;
       g.spawnSwordFormation(420, 520, 1, 90, 120);
+      flushFrames(120);
+      // 诛仙阵巨剑插地必须对地形造成实际破坏
+      if (hpBefore) {
+        let damaged = false;
+        for (let i = 0; i < hpBefore.length; i++) {
+          if (g.terrain.hp[i] !== hpBefore[i]) { damaged = true; break; }
+        }
+        if (!damaged) throw new Error("诛仙阵未对地形造成伤害");
+      }
+      const hpBeforeBolt = g.terrain.hp ? g.terrain.hp.slice() : null;
       g.spawnSkyLightning(520, 520, 0, 100, 160, 4);
-      flushFrames(180);
+      flushFrames(60);
+      // 天雷同样必须能劈到网格地形
+      if (hpBeforeBolt) {
+        let damaged = false;
+        for (let i = 0; i < hpBeforeBolt.length; i++) {
+          if (g.terrain.hp[i] !== hpBeforeBolt[i]) { damaged = true; break; }
+        }
+        if (!damaged) throw new Error("天雷未对地形造成伤害");
+      }
       // 疯狂模式：降龙十八掌双发也必须进入掌心蓄力
       g.phase = "aim";
       g.turnTeam = 0;

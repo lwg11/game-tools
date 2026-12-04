@@ -360,7 +360,8 @@ export function mountCultivation(StoneWars) {
       const R = Math.max(120, blast || 160);
       const hitSet = new Set();
       const cx = clamp(x, 30, W - 30);
-      const groundAt = (px) => this.terrain.surfaceBelow(px, 0) ?? (H - 60);
+      // 网格地面（忽略云朵平台），保证雷霆能劈到地形
+      const groundAt = (px) => this.terrain.gridSurfaceBelow(px, Math.max(0, y - 6)) ?? (H - 60);
       // 中心主雷
       this.skyBolts.push({
         tx: cx, ty: groundAt(cx), delay: 0, t: 0, dur: 0.32,
@@ -468,10 +469,12 @@ export function mountCultivation(StoneWars) {
       if (!this.terrain) return;
       const R = Math.max(90, (blast || 80) * 0.9);
       const cx = clamp(x, 40, W - 40);
-      const groundAt = (px) => this.terrain.surfaceBelow(px, 0) ?? (H - 60);
+      // 从落点向下查找网格地面（忽略云朵平台），保证巨剑插地时能对地形造成伤害
+      const groundAt = (px) => this.terrain.gridSurfaceBelow(px, Math.max(0, y - 6)) ?? (H - 60);
+      const gy = groundAt(cx);
       const hitSet = new Set();
       // 攻击区域上空先展开一圈阵图，剑从阵中缓缓探出
-      const arrayY = Math.max(62, groundAt(cx) - 250);
+      const arrayY = Math.max(72, Math.min(y - 30, gy - 360));
       this.formationArrays.push({
         x: cx, y: arrayY, R,
         t: 0, life: 2.6, seed: rand(0, 10),
@@ -483,7 +486,7 @@ export function mountCultivation(StoneWars) {
         vy: 0, maxVy: 2000, accel: 6400,
         emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
         team, damage, blast,
-        gy: groundAt(cx), stuck: false, stuckT: 0,
+        gy, stuck: false, stuckT: 0,
         fade: 1.8, hitSet, trail: [],
         delay: 0.4, spawned: false,
       });

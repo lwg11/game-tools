@@ -1284,8 +1284,9 @@ export class BattleCore {
   _spawnSkyBolts(x, y, team, damage, blast, count = 14) {
     const R = Math.max(120, blast || 160);
     const cx = clamp(x, 30, W - 30);
+    // 网格地面（忽略云朵平台），保证雷霆能劈到地形
     const groundAt = (px) => {
-      const gy = this.terrain.surfaceBelow(px, 0);
+      const gy = this.terrain.gridSurfaceBelow(px, Math.max(0, y - 6));
       return gy === null ? H - 60 : gy;
     };
     this.skyBolts.push({
@@ -1329,13 +1330,14 @@ export class BattleCore {
   _spawnSwordFormation(x, y, team, damage, blast) {
     const R = Math.max(90, (blast || 80) * 0.9);
     const cx = clamp(x, 40, W - 40);
+    // 从落点向下查找网格地面（忽略云朵平台），确保巨剑插地能伤到地形
     const groundAt = (px) => {
-      const gy = this.terrain.surfaceBelow(px, 0);
+      const gy = this.terrain.gridSurfaceBelow(px, Math.max(0, y - 6));
       return gy === null ? H - 60 : gy;
     };
     const hitSet = new Set();
     // 主巨剑：从阵图中心探出后直插而下，穿透一切建筑直到地面
-    const arrayY = Math.max(62, groundAt(cx) - 250);
+    const arrayY = Math.max(72, groundAt(cx) - 360);
     this.swordFormation.push({
       big: true, scale: 2.8, tx: cx, x: cx, y: arrayY - 24,
       vy: 0, maxVy: 2000, accel: 6400,

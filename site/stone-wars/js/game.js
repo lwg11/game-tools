@@ -15,9 +15,9 @@ import { ALL_ERA_WEAPONS, ENEMY_TYPES, ERAS, LEVELS, THEMES, WEAPONS, WEAPON_ORD
 import { H, TAU, W, clamp, rand, teleportLanding } from "./common.js";
 import { Sfx } from "./sfx.js";
 import { Projectile, Unit } from "./entities.js";
-import { Terrain, mulberry32 } from "./terrain.js";
+import { Terrain, mulberry32 } from "./terrain.js?v=3";
 import { preventBrowserGestures } from "../../assets/js/gestures.js";
-import { mountCultivation } from "./cultivation.js";
+import { mountCultivation } from "./cultivation.js?v=3";
 import { weaponIcon } from "./icons.js";
 
 preventBrowserGestures();

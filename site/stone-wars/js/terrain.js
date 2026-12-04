@@ -346,6 +346,17 @@ export class Terrain {
     return this.surfaceBelow(x, 0);
   }
 
+  /** 从指定像素 y 向下寻找第一个网格实心面（忽略动态云平台），用于技能落点 */
+  gridSurfaceBelow(x, fromY = 0) {
+    const c = Math.floor(x / this.tile);
+    if (c < 0 || c >= this.cols) return null;
+    const start = Math.max(0, Math.floor(fromY / this.tile));
+    for (let r = start; r < this.rows; r++) {
+      if (this.solid(c, r)) return r * this.tile;
+    }
+    return null;
+  }
+
   /** 圆形与地形是否相交（用于弹道碰撞） */
   circleHit(x, y, radius) {
     if (x - radius < 0 || x + radius > WORLD.w || y - radius > WORLD.h) return true;

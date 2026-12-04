@@ -581,7 +581,9 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml"):
             ctype += "; charset=utf-8"
-        cache = "no-cache" if target.endswith(".html") else "public, max-age=300"
+        # HTML/JS/CSS 不缓存，确保每次部署后浏览器都能拿到最新代码
+        no_cache = target.endswith((".html", ".js", ".css"))
+        cache = "no-cache" if no_cache else "public, max-age=300"
         headers = {"Cache-Control": cache}
         data = None
         # 大体积静态资源：存在同名 .gz 且客户端支持时下发 gzip
@@ -591,7 +593,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = fh.read()
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
-            headers["Cache-Control"] = "public, max-age=31536000"
+            # 预压缩的 JS/CSS 同样必须随部署更新，不能长期强缓存
+            headers["Cache-Control"] = "no-cache" if no_cache else "public, max-age=31536000"
         if target.endswith(".html"):
             connect = "connect-src 'self'"
             if DEV_MODE:

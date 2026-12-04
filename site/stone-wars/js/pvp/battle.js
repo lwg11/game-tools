@@ -6,7 +6,7 @@
  * - 单位复用单机 Unit 的绘制，位置/血量以服务端快照为准
  * - 瞄准、移动、跳跃、开火全部通过回调交给网络层上报
  */
-import { Terrain } from "../terrain.js";
+import { Terrain } from "../terrain.js?v=3";
 import { Unit } from "../unit.js";
 import { Projectile } from "../projectile.js";
 import { ERAS, THEMES, WEAPONS, WORLD } from "../levels.js";
@@ -14,7 +14,7 @@ import { weaponIcon } from "../icons.js";
 import { PVP_SPAWNS, PVP_UNIT_HP, pvpWeaponPool } from "../core/pvp-config.js";
 import { teleportLanding } from "../common.js";
 import { drawHeldWeapon } from "../weapon-art.js";
-import { SWORD_VIOLET, drawSwordShape, drawFormationArray, drawSwordAura } from "../cultivation.js";
+import { SWORD_VIOLET, drawSwordShape, drawFormationArray, drawSwordAura } from "../cultivation.js?v=3";
 import { toast } from "../../../assets/js/ui.js";
 
 const W = WORLD.w;
@@ -1456,10 +1456,12 @@ export class PvpBattleView {
       }
       return segs;
     };
-    const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
+    // 与服务端一致：劈在网格地形上，忽略云朵平台
+    const groundAt = (px) => this.terrain?.gridSurfaceBelow(px, 0) ?? H - 60;
+    const mainY = typeof ev.y === "number" ? ev.y : groundAt(ev.x);
     this.skyBolts.push({
-      tx: ev.x, ty: groundAt(ev.x), delay: 0, t: 0, struck: false, main: true,
-      segs: makeSegs(ev.x, groundAt(ev.x), 26), radius: Math.max(90, R * 0.62),
+      tx: ev.x, ty: mainY, delay: 0, t: 0, struck: false, main: true,
+      segs: makeSegs(ev.x, mainY, 26), radius: Math.max(90, R * 0.62),
     });
     const count = Number.isFinite(ev.count) ? ev.count : 14;
     for (let i = 0; i < count; i++) {
@@ -1521,14 +1523,15 @@ export class PvpBattleView {
   _spawnFormationFx(ev) {
     const R = Math.max(90, (ev.radius || 80) * 0.9);
     const blast = ev.blast || ev.radius || 80;
-    const groundAt = (px) => this.terrain?.surfaceBelow(px, 0) ?? H - 60;
+    // 服务端下发的是网格地面落点（忽略云平台），保证巨剑插地能伤到地形
+    const gy = typeof ev.y === "number" ? ev.y : (this.terrain?.gridSurfaceBelow(ev.x, 0) ?? H - 60);
     // 攻击区域上空先展开一圈阵图，剑从阵中缓缓探出（与单机一致）
-    const arrayY = Math.max(62, groundAt(ev.x) - 250);
+    const arrayY = Math.max(72, gy - 360);
     this.formationArrays.push({ x: ev.x, y: arrayY, R, t: 0, life: 2.6, seed: Math.random() * 10 });
     this.swordFormation.push({
       tx: ev.x, x: ev.x, y: arrayY - 24, vy: 0, maxVy: 2000, accel: 6400, big: true, scale: 4.2, blast,
       emergeT: 0.55, emergeMax: 0.55, emergeSpeed: 62,
-      gy: groundAt(ev.x), stuck: false, stuckT: 0, fade: 1.8, trail: [],
+      gy, stuck: false, stuckT: 0, fade: 1.8, trail: [],
       delay: 0.4, spawned: false,
     });
     for (let i = 0; i < 8; i++) {
@@ -1539,7 +1542,7 @@ export class PvpBattleView {
         maxVy: 1500 + Math.random() * 300, accel: 5200,
         emergeT: 0.45, emergeMax: 0.45, emergeSpeed: 48,
         big: false, scale: 1.15 + Math.random() * 0.4, blast,
-        gy: groundAt(tx), stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
+        gy, stuck: false, stuckT: 0, fade: 0.9 + Math.random() * 0.4, trail: [],
         delay: 0.46 + i * 0.05, spawned: false,
       });
     }
