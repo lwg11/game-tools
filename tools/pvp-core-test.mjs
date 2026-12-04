@@ -300,8 +300,12 @@ function newCore(mode = "turn", names = ["甲", "乙"], map = PVP_MAPS[0]) {
   );
   core.tick(1 / 30);
   const big = core.swordFormation.find((s) => s.big);
-  check("巨剑从苍穹下落", !!big && big.y > -180 && big.y < -100, big ? String(big.y) : "missing");
-  for (let i = 0; i < 30; i++) core.tick(1 / 30);
+  check(
+    "巨剑先在阵图中等待",
+    !!big && big.delay > 0 && big.y === -180,
+    big ? `${big.y}/${big.delay}` : "missing",
+  );
+  for (let i = 0; i < 60; i++) core.tick(1 / 30);
   check("诛仙阵落地后清空", core.swordFormation.length === 0, String(core.swordFormation.length));
   check("巨剑沿途贯穿伤害", hpBefore - enemy.hp > 30, `${hpBefore}->${enemy.hp}`);
   const damaged = terrainHpBefore.reduce((n, v, i) => n + (v !== core.terrain.hp[i] ? 1 : 0), 0);
