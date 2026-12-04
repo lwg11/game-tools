@@ -605,6 +605,17 @@ export class Unit {
         : "#ff8a7a";
       this._roundRect(ctx, bx, by, Math.max(0, bw * ratio), 5, 2.5);
       ctx.fill();
+      // 名字显示在各自头顶（血条上方），不再集中显示在中上方 HUD
+      ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(10, 12, 16, 0.72)";
+      ctx.strokeText(this.name, this.x, by - 5, 88);
+      ctx.fillStyle = friendly ? "#ffe3b0" : "#ffb3a6";
+      ctx.fillText(this.name, this.x, by - 5, 88);
+      ctx.textAlign = "start";
+      ctx.textBaseline = "alphabetic";
       if (this.flash > 0) {
         ctx.globalAlpha = this.flash * 2;
         ctx.fillStyle = "#fff";

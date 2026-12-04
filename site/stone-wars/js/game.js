@@ -118,11 +118,16 @@ class StoneWars {
     this.keys = {};
     this.hintTimer = null;
     this.bannerTimer = null;
+    // 长按技能卡显示详情
+    this._weaponTipTimer = null;
+    this._weaponTipHideTimer = null;
+    this._weaponTipStart = { x: 0, y: 0 };
     this.lastEnemyTarget = null;
     this._bindUI();
     this._resizeCanvas();
     window.addEventListener("resize", () => this._resizeCanvas());
     this._hudIcons();
+    this._refreshCheatUI();
     requestAnimationFrame((ts) => this._loop(ts));
     this._boot();
   }
@@ -231,6 +236,11 @@ class StoneWars {
     $("weaponBar").addEventListener("click", (e) => {
       const card = e.target.closest("[data-weapon]");
       if (!card) return;
+      // 长按查看详情后松手，不再误触选中武器
+      if (card._tipJustShown) {
+        card._tipJustShown = false;
+        return;
+      }
       if (this.phase !== "aim" || this.paused) return;
       const id = card.dataset.weapon;
       if ((this.ammo[id] || 0) <= 0) {
@@ -245,6 +255,35 @@ class StoneWars {
       this._refreshWeaponBar();
       this._refreshFireButton();
       this._updateHUD();
+    });
+
+    // 长按技能卡：显示技能详情（松手后保留一小段时间再消失）
+    const weaponList = $("weaponList");
+    weaponList.addEventListener("pointerdown", (e) => {
+      const card = e.target.closest("[data-weapon]");
+      if (!card) return;
+      clearTimeout(this._weaponTipTimer);
+      this._weaponTipStart = { x: e.clientX, y: e.clientY };
+      this._weaponTipTimer = setTimeout(() => {
+        this._showWeaponTip(card);
+        card._tipJustShown = true;
+        setTimeout(() => { card._tipJustShown = false; }, 700);
+      }, 420);
+    });
+    weaponList.addEventListener("pointermove", (e) => {
+      if (!this._weaponTipTimer) return;
+      const dx = e.clientX - this._weaponTipStart.x;
+      const dy = e.clientY - this._weaponTipStart.y;
+      if (Math.hypot(dx, dy) > 10) {
+        clearTimeout(this._weaponTipTimer);
+        this._weaponTipTimer = null;
+      }
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => {
+      weaponList.addEventListener(ev, () => {
+        clearTimeout(this._weaponTipTimer);
+        this._weaponTipTimer = null;
+      });
     });
 
     // 画布瞄准
@@ -765,7 +804,12 @@ if (u) u.jump(this._moveDir());
   /** 刷新换人按钮与其他瞄准 UI */
   _refreshFireButton() {
     const sw = document.getElementById("switchUnit");
-    if (sw) sw.style.display = this.players.filter((p) => p.alive).length > 1 ? "" : "none";
+    const multi = this.players.filter((p) => p.alive).length > 1;
+    if (sw) {
+      sw.style.display = multi ? "" : "none";
+      // 没有可切换的族人时，整个顶部状态条也隐藏，避免留下空白胶囊
+      if (sw.parentElement) sw.parentElement.style.display = multi ? "" : "none";
+    }
   }
 
   _cancelAim() {
@@ -1159,7 +1203,7 @@ if (u) u.jump(this._moveDir());
     if (this.turnNo <= 2) this._showAimHint();
     this._showBanner("你的回合", this.level.endless
       ? `第 ${this.turnNo} 回合 · 无回合上限`
-      : `第 ${this.turnNo} / ${this.turnLimit} 回合 · 注意风向`);
+      : `第 ${this.turnNo} / ${this.turnLimit} 回合 · 注意风向`, false, true);
     this.sfx.turn();
   }
 
@@ -1178,7 +1222,7 @@ if (u) u.jump(this._moveDir());
     this.enemyMove = null;
     this._activeEnemy();
     this._updateHUD();
-    this._showBanner("敌方回合", "对方正在走位并计算落点", true);
+    this._showBanner("敌方回合", "对方正在走位并计算落点", true, true);
     this._hideAimHint();
     this._addTimer(0.5, () => this._enemyMove());
   }
@@ -2375,19 +2419,38 @@ if (u) u.jump(this._moveDir());
     this._refreshCheatUI();
   }
 
+  /** 是否有任何金手指处于开启状态 */
+  _cheatActive() {
+    return Boolean(
+      this.cheatGod || this.cheatInfiniteAmmo || this.cheatAllWeapons
+      || this.cheatNoCooldown || this.cheatRealtime || this.cheatDifficulty > 0,
+    );
+  }
+
   _refreshCheatUI() {
-    const god = document.getElementById("cheatGodText");
-    if (god) god.textContent = `无敌模式：${this.cheatGod ? "开" : "关"}`;
-    const ammo = document.getElementById("cheatAmmoText");
-    if (ammo) ammo.textContent = `无限弹药：${this.cheatInfiniteAmmo ? "开" : "关"}`;
+    // 拨动开关：只切换选中态，文案保持简洁
+    const setToggle = (id, on) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const item = el.closest(".cheat-item");
+      if (!item) return;
+      item.classList.toggle("on", on);
+      item.setAttribute("aria-checked", on ? "true" : "false");
+    };
+    setToggle("cheatGodText", this.cheatGod);
+    setToggle("cheatAmmoText", this.cheatInfiniteAmmo);
+    setToggle("cheatAllText", this.cheatAllWeapons);
+    setToggle("cheatCdText", this.cheatNoCooldown);
+    setToggle("cheatRealtimeText", this.cheatRealtime);
     const diff = document.getElementById("cheatDiffText");
-    if (diff) diff.textContent = `难度：${this._difficulty().name}`;
-    const rt = document.getElementById("cheatRealtimeText");
-    if (rt) rt.textContent = `实时开火：${this.cheatRealtime ? "开" : "关"}`;
-    const all = document.getElementById("cheatAllText");
-    if (all) all.textContent = `全技能武器：${this.cheatAllWeapons ? "开" : "关"}`;
-    const cd = document.getElementById("cheatCdText");
-    if (cd) cd.textContent = `无冷却：${this.cheatNoCooldown ? "开" : "关"}`;
+    if (diff) diff.textContent = this._difficulty().name;
+    // 金手指入口图标：有任意项生效时高亮并显示状态点
+    const entry = document.getElementById("hudCheat");
+    if (entry) {
+      const active = this._cheatActive();
+      entry.classList.toggle("active", active);
+      entry.title = active ? "金手指（已启用）" : "金手指";
+    }
   }
 
   /** 金手指：在本关递进技能池与全部技能/武器之间切换 */
@@ -2489,11 +2552,12 @@ if (u) u.jump(this._moveDir());
   }
 
   // ------------------------------------------------------------ 提示 UI
-  _showBanner(title, sub, enemy = false) {
+  _showBanner(title, sub, enemy = false, compact = false) {
     const el = document.getElementById("turnBanner");
     el.querySelector("strong").textContent = title;
     el.querySelector("span").textContent = sub || "";
     el.classList.toggle("enemy", enemy);
+    el.classList.toggle("compact", compact);
     el.classList.add("show");
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => el.classList.remove("show"), 1500);
@@ -2573,8 +2637,39 @@ if (u) u.jump(this._moveDir());
         card.classList.toggle("turn-lock", tc > 0);
       }
     }
+    if (!this.weaponBarExpanded) this._hideWeaponTip();
   }
 
+  /** 长按技能卡：在卡片上方/下方显示技能详情 */
+  _showWeaponTip(card) {
+    const id = card.dataset.weapon;
+    const w = WEAPONS[id];
+    const tip = document.getElementById("weaponTooltip");
+    if (!w || !tip) return;
+    const ammo = this.ammo[id] ?? 0;
+    const meta = [`伤害 ${w.damage}`];
+    if (w.blast) meta.push(`范围 ${w.blast}`);
+    meta.push(`弹药 ${ammo === Infinity ? "∞" : ammo}`);
+    tip.innerHTML = `<strong>${w.name}</strong>`
+      + `<span class="wt-meta">${meta.join(" · ")}</span>`
+      + `<span class="wt-desc">${w.desc || ""}</span>`;
+    tip.classList.add("show");
+    const rect = card.getBoundingClientRect();
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    const left = clamp(rect.left + rect.width / 2 - tw / 2, 8, window.innerWidth - tw - 8);
+    let top = rect.top - th - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    clearTimeout(this._weaponTipHideTimer);
+    this._weaponTipHideTimer = setTimeout(() => this._hideWeaponTip(), 2800);
+  }
+
+  _hideWeaponTip() {
+    clearTimeout(this._weaponTipHideTimer);
+    document.getElementById("weaponTooltip")?.classList.remove("show");
+  }
 
   _updateHUD() {
     if (!this.level) return;
@@ -2589,22 +2684,7 @@ document.getElementById("hudLevel").textContent = this.level.endless
     const arrow = document.getElementById("windArrow");
     arrow.style.transform = `rotate(${this.wind >= 0 ? 90 : -90}deg)`;
     arrow.classList.toggle("calm", Math.abs(this.wind) < 0.5);
-    const active = this._activePlayer();
-    document.getElementById("teamLabel").textContent = this.phase === "over"
-      ? "战斗结束"
-      : active
-        ? `${active.name} · HP ${Math.ceil(active.hp)}`
-        : "战斗中";
-    const w = WEAPONS[this.selectedWeapon];
-    const cd = w.cooldown || 1;
-    const remain = this.cheatNoCooldown ? 0 : Math.max(0, (this.weaponReadyAt[this.selectedWeapon] || 0) - this.time);
-    document.getElementById("moveBar").style.width = Math.round(clamp(1 - remain / cd, 0, 1) * 100) + "%";
-    const info = document.getElementById("weaponInfo");
-    if (info && w) {
-      const tc = this._weaponTurnCooldown(this.selectedWeapon);
-      info.textContent = `${w.name} · 伤害 ${w.damage}${w.blast ? ` · 范围 ${w.blast}` : ""}${tc > 0 ? ` · ${tc}回合后可用` : ""}`;
-      info.style.setProperty("--w-color", w.color);
-    }
+    // 族人名字与血量改为绘制在各自头顶，中上方只保留关卡/回合/风向
   }
 
   addText(x, y, text, color) {

@@ -191,8 +191,51 @@
 /* 实时开火没有回合概念，隐藏常驻的回合计数，只在切换时用横幅提示 */
 .hud-turn.hide-realtime { display: none; }
 
+/* 长按技能卡：显示技能详情浮层 */
+.weapon-tooltip {
+  position: fixed;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+  max-width: min(240px, 76vw);
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(12, 14, 20, 0.94);
+  border: 1px solid rgba(255, 200, 120, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  color: #e8dcc8;
+  font-size: 11px;
+  line-height: 1.5;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+.weapon-tooltip.show { display: flex; }
+.weapon-tooltip strong { font-size: 13px; color: #ffe0ad; }
+.weapon-tooltip .wt-meta { color: #ffcf8a; font-size: 10.5px; }
+.weapon-tooltip .wt-desc { color: #b9b1a4; }
+
 /* 常规模式隐藏金手指；疯狂模式才显示 */
 body.normal-mode #hudCheat { display: none; }
+/* 有金手指生效时，入口图标显示高亮状态 */
+.hud-mini.cheat { position: relative; }
+.hud-mini.cheat.active {
+  color: #ffe0ad;
+  border-color: rgba(255, 190, 100, 0.7);
+  background: rgba(255, 181, 71, 0.2);
+  box-shadow: 0 0 12px rgba(255, 181, 71, 0.4);
+}
+.hud-mini.cheat.active::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff8a5a;
+  box-shadow: 0 0 6px rgba(255, 138, 90, 0.9);
+}
 
 /* 武器栏：可收起/展开 */
 .weapon-bar {
@@ -592,6 +635,19 @@ html[data-device="desktop"] .jump-btn { display: flex; }
 .turn-banner strong { font-size: clamp(16px, 2.4vh, 22px); color: #ffe1ad; letter-spacing: 0.06em; }
 .turn-banner span { font-size: clamp(9px, 1.3vh, 11px); color: #b9b1a4; }
 .turn-banner.enemy strong { color: #ff9c8f; }
+/* 回合切换提示用小尺寸样式，避免频繁弹出的大横幅遮挡战场 */
+.turn-banner.compact {
+  padding: 4px 13px;
+  gap: 0;
+  border-radius: 999px;
+  background: rgba(10, 12, 18, 0.32);
+  border-color: rgba(255, 195, 110, 0.22);
+}
+.turn-banner.compact strong {
+  font-size: clamp(11px, 1.55vh, 13px);
+  letter-spacing: 0.04em;
+}
+.turn-banner.compact span { font-size: 9px; color: #a79f93; }
 
 /* ---------------- 全屏页面 ---------------- */
 .screen {
@@ -861,6 +917,66 @@ html[data-device="desktop"] .jump-btn { display: flex; }
 .cheat-item strong { display: block; font-size: 12.5px; font-weight: 900; color: #ffe0ad; }
 .cheat-item span { display: block; font-size: 10px; color: #8f8779; margin-top: 2px; }
 .cheat-item[data-cheat="win"] { background: rgba(255, 181, 71, 0.12); border-color: rgba(255, 190, 100, 0.4); }
+
+/* 金手指开关：真正的拨动开关组件 */
+.cheat-item.toggle {
+  position: relative;
+  padding-right: 52px;
+  cursor: pointer;
+}
+.cheat-item.toggle .cheat-toggle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background .18s, border-color .18s;
+}
+.cheat-item.toggle .cheat-toggle::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #8f8779;
+  transition: transform .18s, background .18s;
+}
+.cheat-item.toggle.on {
+  background: rgba(255, 181, 71, 0.14);
+  border-color: rgba(255, 190, 100, 0.55);
+}
+.cheat-item.toggle.on .cheat-toggle {
+  background: linear-gradient(90deg, #ffb347, #ff8a5a);
+  border-color: rgba(255, 210, 140, 0.8);
+  box-shadow: 0 0 10px rgba(255, 160, 70, 0.35);
+}
+.cheat-item.toggle.on .cheat-toggle::after {
+  transform: translateX(14px);
+  background: #2a1a10;
+}
+
+/* 难度循环项：右侧显示当前难度胶囊 */
+.cheat-item.cycle { position: relative; padding-right: 70px; }
+.cheat-item.cycle .cheat-cycle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 181, 71, 0.16);
+  border: 1px solid rgba(255, 190, 100, 0.4);
+  color: #ffd79a;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+}
 @media (max-height: 500px) and (orientation: landscape) {
   .cheat-card { padding: 12px 16px; }
   .cheat-head { margin-bottom: 8px; }

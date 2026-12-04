@@ -238,7 +238,32 @@ export class PvpBattleView {
       card.dataset.weapon = id;
       card.innerHTML = `${weaponIcon(id)}<span class="w-name">${info.name}</span>`
         + `<span class="w-ammo">×0</span><span class="w-key">${index + 1}</span><span class="w-cool"></span>`;
+      // 长按技能卡显示详情
+      let tipTimer = null;
+      let startX = 0;
+      let startY = 0;
+      card.addEventListener("pointerdown", (e) => {
+        clearTimeout(tipTimer);
+        startX = e.clientX;
+        startY = e.clientY;
+        tipTimer = setTimeout(() => {
+          this._showWeaponTip(card, id);
+          card._tipJustShown = true;
+          setTimeout(() => { card._tipJustShown = false; }, 700);
+        }, 420);
+      });
+      card.addEventListener("pointermove", (e) => {
+        if (!tipTimer) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+          clearTimeout(tipTimer);
+          tipTimer = null;
+        }
+      });
+      ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => {
+        card.addEventListener(ev, () => { clearTimeout(tipTimer); tipTimer = null; });
+      });
       card.addEventListener("click", () => {
+        if (card._tipJustShown) { card._tipJustShown = false; return; }
         if (!this._activeUnit() || this.result) return;
         this.selectedWeapon = id;
         this.view.selectedWeapon = id;
@@ -256,6 +281,7 @@ export class PvpBattleView {
     if (!bar) return;
     bar.classList.toggle("collapsed", !this.weaponBarExpanded);
     bar.classList.toggle("expanded", this.weaponBarExpanded);
+    if (!this.weaponBarExpanded) this._hideWeaponTip();
   }
 
   applyState(state) {
@@ -268,7 +294,7 @@ export class PvpBattleView {
       this.moveDir = 0;
       this.aim.active = false;
       if (this.mode === "turn" && !this.result) {
-        this._banner(state.turnTeam === this.you ? "你的回合" : "对方回合");
+        this._banner(state.turnTeam === this.you ? "你的回合" : "对方回合", true);
       }
     }
     for (const su of state.units || []) {
@@ -696,20 +722,14 @@ export class PvpBattleView {
     if (windArrow) windArrow.style.transform = `rotate(${s.wind > 0 ? 90 : s.wind < 0 ? -90 : 0}deg)`;
     if (windVal) windVal.textContent = Math.abs(s.wind).toFixed(1);
 
-    const active = this._activeUnit();
-    const activeName = document.getElementById("pvpActiveName");
-    activeName.textContent = active ? `出战：${active.name}` : "等待出战";
-    const moveBar = document.getElementById("pvpMoveBar");
-    if (this.mode === "turn") {
-      moveBar.parentElement.hidden = false;
-      moveBar.style.width = `${Math.max(0, Math.round((s.moveBudget / 150) * 100))}%`;
-      moveBar.style.background = s.moveBudget > 40 ? "#7fe0a8" : "#ff9a5c";
-    } else {
-      moveBar.parentElement.hidden = true;
-    }
+    // 族人名字与血量绘制在各自头顶，中上方不再重复显示信息
     const switchBtn = document.getElementById("pvpSwitchBtn");
     const alive = s.units.filter((u) => u.t === this.you && u.alive).length;
     switchBtn.hidden = alive <= 1;
+    // 没有可切换的族人时，整个顶部状态条也隐藏
+    if (switchBtn.parentElement) {
+      switchBtn.parentElement.style.display = alive > 1 ? "" : "none";
+    }
     if (this.mode === "realtime" && s.switchCd?.[this.you] > 0) {
       switchBtn.textContent = `切换 ${Math.ceil(s.switchCd[this.you])}`;
       switchBtn.disabled = true;
@@ -757,18 +777,42 @@ export class PvpBattleView {
       "empty",
       (!this.infiniteAmmo && selAmmo <= 0 && selAmmo < 9999) || selCd > 0 || selLock > 0
     );
-    const info = document.getElementById("pvpWeaponInfo");
-    if (info) {
-      const w = weaponLabel(this.selectedWeapon);
-      info.textContent = `${w.name} · 伤害 ${w.damage} · 范围 ${w.blast}`;
-    }
   }
 
-  _banner(text) {
+  /** 长按技能卡：显示技能详情 */
+  _showWeaponTip(card, id) {
+    const w = WEAPONS[id];
+    const tip = document.getElementById("pvpWeaponTooltip");
+    if (!w || !tip) return;
+    const meta = [`伤害 ${w.damage}`];
+    if (w.blast) meta.push(`范围 ${w.blast}`);
+    tip.innerHTML = `<strong>${w.name}</strong>`
+      + `<span class="wt-meta">${meta.join(" · ")}</span>`
+      + `<span class="wt-desc">${w.desc || ""}</span>`;
+    tip.classList.add("show");
+    const rect = card.getBoundingClientRect();
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    const left = clamp(rect.left + rect.width / 2 - tw / 2, 8, window.innerWidth - tw - 8);
+    let top = rect.top - th - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    clearTimeout(this._weaponTipHideTimer);
+    this._weaponTipHideTimer = setTimeout(() => this._hideWeaponTip(), 2800);
+  }
+
+  _hideWeaponTip() {
+    clearTimeout(this._weaponTipHideTimer);
+    document.getElementById("pvpWeaponTooltip")?.classList.remove("show");
+  }
+
+  _banner(text, compact = false) {
     const el = document.getElementById("pvpBanner");
     if (!el) return;
     const txt = document.getElementById("pvpBannerText");
     if (txt) txt.textContent = text;
+    el.classList.toggle("compact", compact);
     el.classList.add("show");
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => el.classList.remove("show"), 1500);
